@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; connect-src 'none'">
+<title>qlauncher</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="globe" aria-hidden="true"></canvas>
+
+<div class="titlebar">
+  <span class="wordmark"><span class="q">q</span>launcher</span>
+  <span class="meta" id="meta">v0.1.0</span>
+  <span class="grow"></span>
+  <span class="clock" id="clock">DE --:--:--</span>
+</div>
+
+<aside class="side">
+  <ul class="nav" id="nav"></ul>
+  <div class="spacer"></div>
+  <button class="acct" id="acct" title="Accounts"></button>
+</aside>
+
+<main id="main"></main>
+
+<section class="console" id="console" aria-label="Game log">
+  <header>
+    <span>Log</span>
+    <select id="log-inst" style="width:auto;padding:4px 30px 4px 8px;font-size:11px"></select>
+    <span class="grow"></span>
+    <button class="btn sm" id="log-copy">Copy</button>
+    <button class="btn sm" id="log-clear">Clear</button>
+  </header>
+  <pre id="log"></pre>
+</section>
+
+<footer class="status">
+  <div class="bar" id="bar"></div>
+  <span class="txt" id="status-txt">Ready.</span>
+  <button id="log-toggle">Log</button>
+</footer>
+
+<div class="toasts" id="toasts"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

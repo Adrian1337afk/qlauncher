@@ -1,0 +1,76 @@
+// Modrinth search and install, including required dependencies.
+const fsp = require('fs/promises');
+const path = require('path');
+const net = require('./net');
+const instances = require('./instances');
+
+const API = 'https://api.modrinth.com/v2';
+
+async function search({ query = '', mcVersion, loader, offset = 0, type = 'mod' }) {
+  const facets = [[`project_type:${type}`]];
+  if (mcVersion) facets.push([`versions:${mcVersion}`]);
+  if (loader && type === 'mod') facets.push([`categories:${loader}`]);
+  const qs = new URLSearchParams({
+    query, offset: String(offset), limit: '20', index: query ? 'relevance' : 'downloads', facets: JSON.stringify(facets),
+  });
+  const r = await net.getJson(`${API}/search?${qs}`);
+  return {
+    total: r.total_hits,
+    hits: r.hits.map(h => ({
+      id: h.project_id, slug: h.slug, title: h.title, author: h.author, description: h.description,
+      icon: h.icon_url || null, downloads: h.downloads, categories: h.display_categories || h.categories,
+    })),
+  };
+}
+
+const folderFor = type => ({ mod: 'mods', resourcepack: 'resourcepacks', shader: 'shaderpacks' }[type] || 'mods');
+
+/** Best version of `project` for the instance, or null. */
+async function bestVersion(project, inst, type = 'mod') {
+  const qs = new URLSearchParams({ game_versions: JSON.stringify([inst.mcVersion]) });
+  if (type === 'mod') qs.set('loaders', JSON.stringify([inst.loader === 'fabric' ? 'fabric' : 'minecraft']));
+  const versions = await net.getJson(`${API}/project/${encodeURIComponent(project)}/version?${qs}`);
+  return versions.find(v => v.version_type === 'release') || versions[0] || null;
+}
+
+/**
+ * Installs a project (and its required dependencies) into the instance.
+ * Returns the list of installed titles/files.
+ */
+async function install(instId, project, type = 'mod', log = () => {}, seen = new Set()) {
+  const inst = instances.get(instId);
+  if (seen.has(project)) return [];
+  seen.add(project);
+
+  const v = await bestVersion(project, inst, type);
+  if (!v) throw new Error(`No ${inst.loader} build of "${project}" for Minecraft ${inst.mcVersion}.`);
+  const file = v.files.find(f => f.primary) || v.files[0];
+  const dir = path.join(inst.gameDir, folderFor(type));
+  const map = { ...(inst.modrinth || {}) };
+
+  // replace an older file of the same project
+  const old = map[v.project_id];
+  if (old && old !== file.filename) await fsp.rm(path.join(dir, old), { force: true });
+
+  log(`Installing ${file.filename}`);
+  await net.download(file.url, path.join(dir, file.filename), { sha1: file.hashes?.sha1, size: file.size });
+  if (type === 'mod') {
+    map[v.project_id] = file.filename;
+    await instances.update(instId, { modrinth: map });
+  }
+
+  const out = [file.filename];
+  for (const dep of v.dependencies || []) {
+    if (dep.dependency_type !== 'required' || !dep.project_id) continue;
+    if (instances.get(instId).modrinth?.[dep.project_id]) continue;
+    out.push(...await install(instId, dep.project_id, 'mod', log, seen));
+  }
+  return out;
+}
+
+/** Project ids already installed through Modrinth for this instance. */
+function installedIds(instId) {
+  return Object.keys(instances.get(instId).modrinth || {});
+}
+
+module.exports = { search, install, installedIds, bestVersion };
