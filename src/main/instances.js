@@ -57,13 +57,16 @@ async function create(opts) {
     lastPlayed: null,
     playTime: 0,
     modrinth: {},
+    curseforge: {},
+    icon: typeof opts.icon === 'string' && opts.icon.startsWith('https://') ? opts.icon : null,
+    pack: opts.pack || null,
   };
   await fsp.mkdir(path.join(gameDir(id), 'mods'), { recursive: true });
   await writeJson(metaFile(id), data);
   return hydrate(id, data);
 }
 
-const EDITABLE = ['name', 'loaderVersion', 'qclient', 'qtiers', 'memoryMin', 'memoryMax', 'javaPath', 'jvmArgs', 'width', 'height', 'lastPlayed', 'playTime', 'modrinth', 'mcVersion', 'loader'];
+const EDITABLE = ['name', 'loaderVersion', 'qclient', 'qtiers', 'memoryMin', 'memoryMax', 'javaPath', 'jvmArgs', 'width', 'height', 'lastPlayed', 'playTime', 'modrinth', 'curseforge', 'mcVersion', 'loader'];
 
 async function update(id, patch) {
   const data = readJson(metaFile(id), null);
@@ -130,9 +133,9 @@ async function toggleMod(id, file) {
 async function removeMod(id, file) {
   await shell.trashItem(safeModPath(id, file));
   const inst = get(id);
-  const map = { ...(inst.modrinth || {}) };
-  for (const [pid, f] of Object.entries(map)) if (f === path.basename(file).replace(/\.disabled$/, '')) delete map[pid];
-  await update(id, { modrinth: map });
+  const name = path.basename(file).replace(/\.disabled$/, '');
+  const without = m => Object.fromEntries(Object.entries(m || {}).filter(([, f]) => f !== name));
+  await update(id, { modrinth: without(inst.modrinth), curseforge: without(inst.curseforge) });
 }
 
 /** Copies dropped .jar files into the mods folder. */

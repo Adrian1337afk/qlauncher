@@ -1,0 +1,118 @@
+// CurseForge search and install. The official API needs an API key (Settings > CurseForge).
+const fsp = require('fs/promises');
+const path = require('path');
+const net = require('./net');
+const instances = require('./instances');
+
+const API = 'https://api.curseforge.com/v1';
+const GAME = 432; // Minecraft
+const CLASS = { mod: 6, modpack: 4471, resourcepack: 12, shader: 6552 };
+const FOLDER = { 6: 'mods', 12: 'resourcepacks', 6552: 'shaderpacks' };
+const FABRIC = 4;
+
+function headers(key) {
+  if (!key) throw new Error('CurseForge needs an API key. Add one in Settings.');
+  return { 'x-api-key': key };
+}
+
+async function get(key, url) {
+  try {
+    return await net.getJson(`${API}${url}`, { headers: headers(key) });
+  } catch (e) {
+    if (e.status === 403) throw new Error('CurseForge rejected the API key. Check it in Settings.');
+    throw e;
+  }
+}
+async function post(key, url, body) {
+  try {
+    return await net.postJson(`${API}${url}`, body, headers(key));
+  } catch (e) {
+    if (e.status === 403) throw new Error('CurseForge rejected the API key. Check it in Settings.');
+    throw e;
+  }
+}
+
+async function search(key, { query = '', mcVersion, loader, offset = 0, type = 'mod' }) {
+  const qs = new URLSearchParams({
+    gameId: String(GAME), classId: String(CLASS[type] || CLASS.mod), searchFilter: query,
+    sortField: query ? '1' : '2', sortOrder: 'desc', index: String(offset), pageSize: '20',
+  });
+  if (mcVersion) qs.set('gameVersion', mcVersion);
+  if (loader === 'fabric' && (type === 'mod' || type === 'modpack')) qs.set('modLoaderType', String(FABRIC));
+  const r = await get(key, `/mods/search?${qs}`);
+  return {
+    total: Math.min(r.pagination?.totalCount || 0, 10000),
+    hits: r.data.map(m => ({
+      id: String(m.id), slug: m.slug, title: m.name, author: m.authors?.[0]?.name || 'unknown', description: m.summary,
+      icon: m.logo?.thumbnailUrl || null, downloads: m.downloadCount, categories: (m.categories || []).map(c => c.name),
+      url: m.links?.websiteUrl || null,
+    })),
+  };
+}
+
+const sha1Of = f => f.hashes?.find(h => h.algo === 1)?.value;
+
+/** Files of a project, newest first, optionally limited to a game version and Fabric. */
+async function files(key, modId, { mcVersion, fabric } = {}) {
+  const qs = new URLSearchParams({ pageSize: '50' });
+  if (mcVersion) qs.set('gameVersion', mcVersion);
+  if (fabric) qs.set('modLoaderType', String(FABRIC));
+  const r = await get(key, `/mods/${modId}/files?${qs}`);
+  return r.data.sort((a, b) => new Date(b.fileDate) - new Date(a.fileDate));
+}
+
+/**
+ * Installs a project (and its required dependencies) into the instance.
+ * Returns { installed: [file names], blocked: [{ name, url }] }; blocked files are ones whose
+ * author does not allow downloads outside the CurseForge site and app.
+ */
+async function install(key, instId, modId, type = 'mod', log = () => {}, seen = new Set(), out = { installed: [], blocked: [] }) {
+  modId = String(modId);
+  if (seen.has(modId)) return out;
+  seen.add(modId);
+  const inst = instances.get(instId);
+  const list = await files(key, modId, { mcVersion: inst.mcVersion, fabric: type === 'mod' });
+  const file = list.find(f => f.releaseType === 1) || list[0];
+  if (!file) throw new Error(`No ${type === 'mod' ? 'Fabric ' : ''}file of this project for Minecraft ${inst.mcVersion}.`);
+
+  if (!file.downloadUrl) {
+    const mod = (await get(key, `/mods/${modId}`)).data;
+    out.blocked.push({ name: file.fileName, url: `${mod.links.websiteUrl}/files/${file.id}` });
+  } else {
+    const dir = path.join(inst.gameDir, FOLDER[CLASS[type]] || 'mods');
+    const map = { ...(inst.curseforge || {}) };
+    if (map[modId] && map[modId] !== file.fileName) await fsp.rm(path.join(dir, map[modId]), { force: true });
+    log(`Installing ${file.fileName}`);
+    await net.download(file.downloadUrl, path.join(dir, file.fileName), { sha1: sha1Of(file), size: file.fileLength });
+    if (type === 'mod') {
+      map[modId] = file.fileName;
+      await instances.update(instId, { curseforge: map });
+    }
+    out.installed.push(file.fileName);
+  }
+
+  for (const dep of file.dependencies || []) {
+    if (dep.relationType !== 3) continue; // 3 = required
+    if (instances.get(instId).curseforge?.[String(dep.modId)]) continue;
+    await install(key, instId, dep.modId, 'mod', log, seen, out);
+  }
+  return out;
+}
+
+function installedIds(instId) {
+  return Object.keys(instances.get(instId).curseforge || {});
+}
+
+/** Batch lookups used by modpack installs. */
+async function filesById(key, fileIds) {
+  const out = [];
+  for (let i = 0; i < fileIds.length; i += 500) out.push(...(await post(key, '/mods/files', { fileIds: fileIds.slice(i, i + 500) })).data);
+  return out;
+}
+async function modsById(key, modIds) {
+  const out = [];
+  for (let i = 0; i < modIds.length; i += 500) out.push(...(await post(key, '/mods', { modIds: modIds.slice(i, i + 500), filterPcOnly: true })).data);
+  return out;
+}
+
+module.exports = { search, files, install, installedIds, filesById, modsById, sha1Of, FOLDER };

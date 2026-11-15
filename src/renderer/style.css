@@ -280,3 +280,18 @@ label.field > span { display: block; font-size: 11px; color: var(--muted); lette
 .tchip i { font-style: normal; font-weight: 400; text-transform: uppercase; opacity: .8; }
 
 .tile.logo { background: none; border: 0; }
+.tile.logo img { image-rendering: auto; }
+
+/* ---------- pack icons, skins and capes ---------- */
+.tile.pic { background: none; border: 0; }
+.tile.pic img { image-rendering: auto; }
+.seg.sm button { padding: 5px 10px; font-size: 11px; }
+.skin-now { display: flex; gap: 28px; align-items: center; margin: 8px 0 34px; }
+canvas.skin, .skin.ph { width: 64px; height: 128px; image-rendering: pixelated; }
+canvas.skin.big, .skin.big.ph { width: 110px; height: 220px; }
+canvas.cape, .cape.ph { width: 50px; height: 80px; image-rendering: pixelated; }
+.skin.ph, .cape.ph { display: grid; place-items: center; border: 1px dashed var(--line); color: var(--muted); font-size: 11px; }
+.skgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; margin-top: 16px; }
+.skcard { border: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.skcard.on { border-color: var(--accent); }
+.skcard .name { font-size: 13px; overflow-wrap: anywhere; }

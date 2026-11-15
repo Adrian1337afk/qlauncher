@@ -118,7 +118,7 @@ async function xboxChain(msAccessToken) {
   return { uuid, name: profile.name, skin, mcToken: mc.access_token, mcExpires: Date.now() + mc.expires_in * 1000, xuid: uhs };
 }
 
-async function storeMicrosoft(ms, chain, flow) {
+async function storeMicrosoft(ms, chain, flow, activate = true) {
   const d = load();
   const id = `ms:${chain.uuid}`;
   d.accounts = d.accounts.filter(a => a.id !== id);
@@ -126,7 +126,7 @@ async function storeMicrosoft(ms, chain, flow) {
     id, name: chain.name, uuid: chain.uuid, type: 'microsoft', skin: chain.skin,
     secret: seal({ flow, refresh: ms.refresh_token, mcToken: chain.mcToken, mcExpires: chain.mcExpires, xuid: chain.xuid }),
   });
-  d.active = id;
+  if (activate || !d.active) d.active = id;
   await save(d);
 }
 
@@ -208,10 +208,13 @@ async function loginBrowser(parent) {
   return list();
 }
 
-/** Returns { name, uuid, type, accessToken, xuid } for launching, refreshing tokens when needed. */
-async function forLaunch(clientId) {
+/**
+ * Returns { name, uuid, type, accessToken, xuid } for launching, refreshing tokens when needed.
+ * Uses the active account unless `id` names another one.
+ */
+async function forLaunch(clientId, id) {
   const d = load();
-  const acc = d.accounts.find(a => a.id === d.active);
+  const acc = d.accounts.find(a => a.id === (id || d.active));
   if (!acc) throw new Error('Add an account first.');
   if (acc.type !== 'microsoft') return { name: acc.name, uuid: acc.uuid, type: 'offline' };
 
@@ -224,11 +227,20 @@ async function forLaunch(clientId) {
       : await net.postForm(`${MS}/token`, { grant_type: 'refresh_token', client_id: clientId, refresh_token: s.refresh, scope: SCOPE });
     if (!t.ok) throw new Error('Microsoft session expired. Sign in again on the Accounts page.');
     const chain = await xboxChain(t.json.access_token);
-    await storeMicrosoft({ refresh_token: t.json.refresh_token || s.refresh }, chain, live ? 'live' : 'azure');
+    await storeMicrosoft({ refresh_token: t.json.refresh_token || s.refresh }, chain, live ? 'live' : 'azure', false);
     s = { mcToken: chain.mcToken, xuid: chain.xuid };
     acc.name = chain.name;
   }
   return { name: acc.name, uuid: acc.uuid, type: 'microsoft', accessToken: s.mcToken, xuid: s.xuid };
 }
 
-module.exports = { list, addOffline, remove, setActive, loginMicrosoft, loginBrowser, forLaunch };
+/** Remembers the account's current skin URL, so heads in the UI follow skin changes. */
+async function setSkin(id, url) {
+  const d = load();
+  const acc = d.accounts.find(a => a.id === id);
+  if (!acc || acc.skin === url) return;
+  acc.skin = url;
+  await save(d);
+}
+
+module.exports = { list, addOffline, remove, setActive, loginMicrosoft, loginBrowser, forLaunch, setSkin };

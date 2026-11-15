@@ -9,7 +9,7 @@ const API = 'https://api.modrinth.com/v2';
 async function search({ query = '', mcVersion, loader, offset = 0, type = 'mod' }) {
   const facets = [[`project_type:${type}`]];
   if (mcVersion) facets.push([`versions:${mcVersion}`]);
-  if (loader && type === 'mod') facets.push([`categories:${loader}`]);
+  if (loader && (type === 'mod' || type === 'modpack')) facets.push([`categories:${loader}`]);
   const qs = new URLSearchParams({
     query, offset: String(offset), limit: '20', index: query ? 'relevance' : 'downloads', facets: JSON.stringify(facets),
   });

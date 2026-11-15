@@ -18,6 +18,8 @@ const ICON = {
   bars: 'M2 21v-8h6v8H2Zm7 0V6h6v15H9Zm7 0v-5h6v5h-6Z',
   // qtiers logo, single color: ring, tail and three tier bars
   qtiers: '<circle cx="11" cy="11" r="8" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M17 17l4.5 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M7 12.5h2.2v3H7zM9.9 10h2.2v5.5H9.9zM12.8 7.5H15v8h-2.2z"/>',
+  pack: 'M12 2 3 6.5v11L12 22l9-4.5v-11L12 2Zm0 2.2 6.3 3.1L12 10.5 5.7 7.3 12 4.2ZM5 9l6 3v7.3l-6-3V9Zm8 10.3V12l6-3v7.3l-6 3Z',
+  skin: 'M8 3 3 6l2 4 2-1v11h10V9l2 1 2-4-5-3a3 3 0 0 1-6 0Z',
   dl: 'M11 3h2v10.17l3.59-3.58L18 11l-6 6-6-6 1.41-1.41L11 13.17V3ZM4 19h16v2H4v-2Z',
 };
 const svg = (name, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICON[name].startsWith('<') ? ICON[name] : `<path d="${ICON[name]}"/>`}</svg>`;
@@ -36,7 +38,9 @@ const state = {
   tierQuery: '',
   versions: null,
   fabricGames: null,
-  modsView: { inst: null, type: 'mod', query: '', hits: [], total: 0, installed: new Set(), loading: false },
+  modsView: { inst: null, source: 'modrinth', type: 'mod', query: '', hits: [], total: 0, installed: new Set(), loading: false },
+  packsView: { source: 'modrinth', query: '', hits: [], total: 0 },
+  skins: { acc: null, profile: null, error: null, library: [] },
   busy: new Set(), // instance ids being prepared
 };
 
@@ -70,8 +74,10 @@ const fmtNum = n => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 
 
 const CM = ['qclient', 'qtiers'];
 const instSub = i => [i.mcVersion, i.loader === 'fabric' ? 'Fabric' : 'Vanilla', ...CM.filter(m => i[m])].join(' · ');
-const tile = i => `<span class="tile${i.qclient || i.qtiers ? ' qc' : ''}">${esc((i.name[0] || '?').toUpperCase())}</span>`;
-const instChips = i => `<span class="chips"><span class="chip">${esc(i.mcVersion)}</span><span class="chip">${i.loader}</span>${CM.filter(m => i[m]).map(m => `<span class="chip acc">${m}</span>`).join('')}${i.running ? '<span class="chip acc">running</span>' : ''}</span>`;
+const tile = i => (i.icon
+  ? `<span class="tile pic"><img src="${esc(i.icon)}" alt=""></span>`
+  : `<span class="tile${i.qclient || i.qtiers ? ' qc' : ''}">${esc((i.name[0] || '?').toUpperCase())}</span>`);
+const instChips = i => `<span class="chips"><span class="chip">${esc(i.mcVersion)}</span><span class="chip">${i.loader}</span>${i.pack ? `<span class="chip">${esc(i.pack.source)} pack</span>` : ''}${CM.filter(m => i[m]).map(m => `<span class="chip acc">${m}</span>`).join('')}${i.running ? '<span class="chip acc">running</span>' : ''}</span>`;
 const getInst = id => state.instances.find(i => i.id === id);
 
 // Fabric-style version ranges, same rules as src/main/clientmods.js
@@ -149,6 +155,8 @@ const NAV = [
   ['home', 'Home', 'home'],
   ['instances', 'Instances', 'grid'],
   ['mods', 'Mods', 'mods'],
+  ['packs', 'Modpacks', 'pack'],
+  ['skins', 'Skins', 'skin'],
   ['tiers', 'Tiers', 'qtiers'],
   ['accounts', 'Accounts', 'user'],
   ['settings', 'Settings', 'gear'],
@@ -227,7 +235,7 @@ const VIEWS = {
         <section>
           <h2 class="sec"><span>Client mods</span><span>02</span></h2>
           <ul class="rows">${CM.map(mod => { const c = state.cm[mod] || {}; return `
-            <li class="row row-fill" data-act="new" data-preset="${mod}">${mod === 'qtiers' ? '<span class="tile logo"><img src="img/qtiers.svg" alt=""></span>' : `<span class="tile qc" style="font-size:16px">${mod.slice(0, 2)}</span>`}
+            <li class="row row-fill" data-act="new" data-preset="${mod}"><span class="tile logo"><img src="img/${mod === 'qtiers' ? 'qtiers.svg' : 'qclient.png'}" alt=""></span>
               <span><span class="name">${mod}</span><span class="sub">${esc(c.desc || '')}</span>
                 <span class="sub">${c.labels?.length ? `builds: ${esc(c.labels.join(' · '))}` : 'no build found · uses GitHub release'}</span></span>
               <span class="arrow">+</span></li>`; }).join('')}
@@ -288,11 +296,34 @@ const VIEWS = {
         </select>
         <div class="seg">${[['mod', 'Mods'], ['resourcepack', 'Resource packs'], ['shader', 'Shaders']].map(([t, l]) =>
           `<button class="${mv.type === t ? 'on' : ''}" data-act="mods-type" data-type="${t}">${l}</button>`).join('')}</div>
-        <input type="search" placeholder="Search Modrinth" data-input="mods-q" value="${esc(mv.query)}">
+        ${srcSeg(mv.source, 'mods-source')}
+        <input type="search" placeholder="Search ${mv.source === 'curseforge' ? 'CurseForge' : 'Modrinth'}" data-input="mods-q" value="${esc(mv.query)}">
       </div>
       ${inst.loader !== 'fabric' && mv.type === 'mod' ? '<p class="hint">This is a vanilla instance. Switch it to Fabric in its Settings tab to install mods.</p>' : ''}
       <ul class="rows" id="mod-rows"><li class="empty">Searching…</li></ul>
       <div style="text-align:center;margin-top:18px" id="mods-more"></div>`;
+  },
+
+  packs() {
+    const pv = state.packsView;
+    return `
+      <h1 class="page">Modpacks</h1>
+      <p class="tag" style="margin:-10px 0 18px">Install a pack as a new instance. Fabric and vanilla packs only.</p>
+      <div class="toolbar">
+        ${srcSeg(pv.source, 'packs-source')}
+        <input type="search" placeholder="Search ${pv.source === 'curseforge' ? 'CurseForge' : 'Modrinth'} modpacks" data-input="packs-q" value="${esc(pv.query)}">
+        <span class="grow"></span>
+        <button class="btn" data-act="packs-import" title="Modrinth .mrpack or CurseForge .zip">${svg('folder')} Import file</button>
+      </div>
+      <ul class="rows" id="pack-rows"><li class="empty">Searching…</li></ul>
+      <div style="text-align:center;margin-top:18px" id="packs-more"></div>`;
+  },
+
+  skins() {
+    return `
+      <h1 class="page">Skins</h1>
+      <p class="tag" style="margin:-10px 0 18px">Change your skin and cape, and keep a library of skins.</p>
+      <div id="skins-body"><div class="empty"><span class="dot"></span> Loading…</div></div>`;
   },
 
   tiers() {
@@ -361,6 +392,10 @@ const VIEWS = {
       <p class="hint">qlauncher uses the newest build in <span class="kbd">versions/&lt;mc&gt;/build/libs</span> there, then the builds shipped with qlauncher, then the latest GitHub release.</p>
       <label class="field"><span>Override jar</span>
         <div style="display:flex;gap:8px"><input type="text" data-set="${mod}Jar" value="${esc(s[`${mod}Jar`])}" placeholder="none"><button class="btn" data-act="pick-jar" data-mod="${mod}">Browse</button></div></label>`).join('')}
+
+      <h2 class="sec"><span>CurseForge</span></h2>
+      <label class="field"><span>API key</span><input type="password" data-set="curseforgeKey" value="${esc(s.curseforgeKey)}" placeholder="none"></label>
+      <p class="hint">Needed for CurseForge mods and modpacks. Free at console.curseforge.com. Modrinth works without a key.</p>
 
       <h2 class="sec"><span>Microsoft login</span></h2>
       <label class="field"><span>Azure application (client) ID</span><input type="text" data-set="msClientId" value="${esc(s.msClientId)}" placeholder="00000000-0000-0000-0000-000000000000"></label>
@@ -489,6 +524,8 @@ const AFTER = {
   },
   detail() { if (state.detail.tab === 'mods') loadMods(); if (state.detail.tab === 'settings') loadLoaders(); },
   mods() { if (state.instances.length) searchMods(true); },
+  packs() { searchPacks(true); },
+  skins() { loadSkins(); },
   accounts() { renderAccRows(); },
   async settings() {
     const list = await call('java:list').catch(() => []);
@@ -513,7 +550,7 @@ async function loadMods() {
       <span class="grow"></span>
       <button class="btn" data-act="folder" data-id="${esc(i.id)}" data-sub="mods">${svg('folder')} Folder</button>
       <button class="btn" data-act="add-jar" data-id="${esc(i.id)}">${svg('plus')} Add .jar</button>
-      <button class="btn primary" data-act="browse-mods" data-id="${esc(i.id)}" ${i.loader !== 'fabric' ? 'disabled' : ''}>${svg('mods')} Browse Modrinth</button>
+      <button class="btn primary" data-act="browse-mods" data-id="${esc(i.id)}" ${i.loader !== 'fabric' ? 'disabled' : ''}>${svg('mods')} Browse mods</button>
     </div>
     ${i.loader !== 'fabric' ? '<p class="hint">Vanilla instance: switch the loader to Fabric in Settings to use mods.</p>' : ''}
     <ul class="rows" id="imods">${mods.map(m => `
@@ -543,9 +580,11 @@ async function searchMods(reset) {
   if (!inst) return;
   const seq = ++searchSeq;
   if (reset) { mv.hits = []; mv.total = 0; }
+  const cf = mv.source === 'curseforge';
+  if (needsKey(mv.source)) { $('#mod-rows').innerHTML = cfNoKey(); $('#mods-more').innerHTML = ''; return; }
   const [res, installed] = await Promise.all([
-    call('modrinth:search', { query: mv.query, mcVersion: inst.mcVersion, loader: inst.loader === 'fabric' ? 'fabric' : null, offset: mv.hits.length, type: mv.type }),
-    call('modrinth:installed', inst.id),
+    call(cf ? 'cf:search' : 'modrinth:search', { query: mv.query, mcVersion: inst.mcVersion, loader: inst.loader === 'fabric' ? 'fabric' : null, offset: mv.hits.length, type: mv.type }),
+    call(cf ? 'cf:installed' : 'modrinth:installed', inst.id),
   ]).catch(e => { toast(e.message, true); return [null, []]; });
   if (seq !== searchSeq || state.view !== 'mods' || !res) return;
   mv.hits.push(...res.hits);
@@ -562,7 +601,7 @@ function renderModHits() {
   const canInstall = mv.type !== 'mod' || inst.loader === 'fabric';
   el.innerHTML = mv.hits.map(h => `
     <li class="row row-plain">
-      <span class="tile">${h.icon ? `<img src="${esc(h.icon)}" alt="" loading="lazy">` : esc(h.title[0])}</span>
+      <span class="tile pic">${h.icon ? `<img src="${esc(h.icon)}" alt="" loading="lazy">` : esc(h.title[0])}</span>
       <span style="min-width:0"><span class="name">${esc(h.title)} <span class="muted small">by ${esc(h.author)}</span></span>
         <span class="sub">${esc(h.description)}</span>
         <span class="chips" style="margin-top:7px">${(h.categories || []).slice(0, 4).map(c => `<span class="chip">${esc(c)}</span>`).join('')}<span class="chip">${fmtNum(h.downloads)} ↓</span></span></span>
@@ -592,6 +631,251 @@ function renderAccRows() {
     li.appendChild(acts);
     el.appendChild(li);
   }
+}
+
+// ---------- sources (Modrinth / CurseForge) ----------
+
+const srcSeg = (cur, act) => `<div class="seg">${[['modrinth', 'Modrinth'], ['curseforge', 'CurseForge']].map(([v, l]) =>
+  `<button class="${cur === v ? 'on' : ''}" data-act="${act}" data-source="${v}">${l}</button>`).join('')}</div>`;
+const needsKey = src => src === 'curseforge' && !state.settings.curseforgeKey;
+const cfNoKey = () => `<li class="empty"><div class="big">CurseForge needs an API key.</div>
+  CurseForge only answers launchers that send a key. Get a free one at console.curseforge.com and paste it in Settings.<br><br>
+  <button class="btn primary" data-act="nav" data-view="settings">Open Settings</button>
+  <button class="btn" data-act="link" data-url="https://console.curseforge.com/">Get a key ↗</button></li>`;
+
+/** Lists files that CurseForge authors only allow to be downloaded from the site. */
+function blockedModal(list, instId) {
+  const bg = document.createElement('div');
+  bg.className = 'modal-bg';
+  bg.innerHTML = `<div class="modal"><h3>Manual downloads</h3>
+    <p class="tag" style="margin-top:12px">The authors of ${list.length === 1 ? 'this file' : `these ${list.length} files`} only allow downloads from the CurseForge site. Download each one, then put it in the folder named under it.</p>
+    <ul class="rows" style="margin-top:14px">${list.map(b => `<li class="row row-plain" style="grid-template-columns:1fr auto">
+      <span style="min-width:0"><span class="name" style="font-size:13px">${esc(b.name)}</span><span class="sub">${esc(b.folder || 'mods')} folder</span></span>
+      <button class="btn sm" data-act="link" data-url="${esc(b.url)}">Open page ↗</button></li>`).join('')}</ul>
+    <div class="foot"><button class="btn" data-act="folder" data-id="${esc(instId)}">${svg('folder')} Open instance folder</button><button class="btn primary" id="b-ok">Done</button></div></div>`;
+  document.body.appendChild(bg);
+  bg.querySelector('#b-ok').addEventListener('click', () => bg.remove());
+}
+
+// ---------- modpacks ----------
+
+let packSeq = 0;
+async function searchPacks(reset) {
+  const pv = state.packsView;
+  const el = $('#pack-rows');
+  if (!el) return;
+  const seq = ++packSeq;
+  if (reset) { pv.hits = []; pv.total = 0; }
+  if (needsKey(pv.source)) { el.innerHTML = cfNoKey(); $('#packs-more').innerHTML = ''; return; }
+  const res = await call(pv.source === 'curseforge' ? 'cf:search' : 'modrinth:search', { query: pv.query, loader: 'fabric', offset: pv.hits.length, type: 'modpack' })
+    .catch(e => { toast(e.message, true); return null; });
+  if (seq !== packSeq || state.view !== 'packs') return;
+  if (!res) { if (!pv.hits.length) el.innerHTML = '<li class="empty">Could not search.</li>'; return; }
+  pv.hits.push(...res.hits);
+  pv.total = res.total;
+  el.innerHTML = pv.hits.map(h => `
+    <li class="row row-plain">
+      <span class="tile pic">${h.icon ? `<img src="${esc(h.icon)}" alt="" loading="lazy">` : esc(h.title[0])}</span>
+      <span style="min-width:0"><span class="name">${esc(h.title)} <span class="muted small">by ${esc(h.author)}</span></span>
+        <span class="sub">${esc(h.description)}</span>
+        <span class="chips" style="margin-top:7px">${(h.categories || []).slice(0, 4).map(c => `<span class="chip">${esc(c)}</span>`).join('')}<span class="chip">${fmtNum(h.downloads)} ↓</span></span></span>
+      <span class="acts"><button class="btn sm primary" data-act="pack-open" data-project="${esc(h.id)}">${svg('dl')} Install</button></span>
+    </li>`).join('') || '<li class="empty">Nothing found.</li>';
+  $('#packs-more').innerHTML = pv.hits.length < pv.total ? '<button class="btn" data-act="packs-more">Load more</button>' : '';
+}
+
+/** Runs a pack install, then opens the new instance. */
+async function installPack(fn, label) {
+  if (state.packBusy) return toast('Another pack is still installing.', true);
+  state.packBusy = true;
+  if (label) toast(`Installing ${label}. This can take a few minutes.`);
+  const r = await attempt(fn);
+  state.packBusy = false;
+  setStatus('Ready.');
+  if (!r) return;
+  await refresh();
+  state.selected = r.inst.id;
+  localStorage.setItem('selected', r.inst.id);
+  toast(`Installed ${r.inst.name}.`);
+  go('detail', { detail: { id: r.inst.id, tab: 'mods' } });
+  if (r.missing) toast(`${r.missing} file${r.missing === 1 ? '' : 's'} of this pack no longer exist on CurseForge.`, true);
+  if (r.blocked?.length) blockedModal(r.blocked, r.inst.id);
+}
+
+async function openPack(hit) {
+  const source = state.packsView.source;
+  const bg = document.createElement('div');
+  bg.className = 'modal-bg';
+  bg.innerHTML = `<div class="modal" role="dialog" aria-label="Install modpack">
+    <h3>Install pack</h3>
+    <p class="tag" style="margin-top:12px"><b>${esc(hit.title)}</b> by ${esc(hit.author)}, from ${source === 'curseforge' ? 'CurseForge' : 'Modrinth'}. It becomes a new instance.</p>
+    <label class="field"><span>Instance name</span><input type="text" id="p-name" placeholder="${esc(hit.title)}"></label>
+    <label class="field"><span>Version</span><select id="p-ver" disabled><option>Loading versions…</option></select></label>
+    <div class="foot"><button class="btn" id="p-cancel">Cancel</button><button class="btn primary" id="p-ok" disabled>${svg('dl')} Install</button></div></div>`;
+  document.body.appendChild(bg);
+  const close = () => bg.remove();
+  bg.addEventListener('mousedown', e => { if (e.target === bg) close(); });
+  bg.querySelector('#p-cancel').addEventListener('click', close);
+  const versions = await call('packs:versions', source, hit.id).catch(e => { toast(e.message, true); return null; });
+  if (!bg.isConnected) return;
+  if (!versions) return close();
+  const sel = bg.querySelector('#p-ver');
+  if (!versions.length) { sel.innerHTML = '<option>No Fabric version of this pack</option>'; return; }
+  sel.innerHTML = versions.slice(0, 100).map(v => `<option value="${esc(v.id)}">${esc(v.name)}</option>`).join('');
+  sel.disabled = false;
+  const ok = bg.querySelector('#p-ok');
+  ok.disabled = false;
+  ok.addEventListener('click', () => {
+    const opts = { source, project: hit.id, version: sel.value, name: bg.querySelector('#p-name').value.trim() || hit.title, icon: hit.icon };
+    close();
+    installPack(() => call('packs:install', opts), hit.title);
+  });
+}
+
+// ---------- skins ----------
+
+const msAccounts = () => state.accounts.accounts.filter(a => a.type === 'microsoft');
+
+/** Front view of a skin on a 16x32 canvas, with the second layer on top. */
+function drawSkin(c, img, slim) {
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.clearRect(0, 0, 16, 32);
+  const legacy = img.naturalHeight === 32; // old 64x32 skins: left limbs mirror the right ones
+  const w = slim ? 3 : 4;
+  const part = (sx, sy, sw, sh, dx, dy, flip) => {
+    if (!flip) return g.drawImage(img, sx, sy, sw, sh, dx, dy, sw, sh);
+    g.save(); g.translate(dx + sw, dy); g.scale(-1, 1); g.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh); g.restore();
+  };
+  part(8, 8, 8, 8, 4, 0);
+  part(20, 20, 8, 12, 4, 8);
+  part(44, 20, w, 12, 4 - w, 8);
+  if (legacy) part(44, 20, w, 12, 12, 8, true); else part(36, 52, w, 12, 12, 8);
+  part(4, 20, 4, 12, 4, 20);
+  if (legacy) part(4, 20, 4, 12, 8, 20, true); else part(20, 52, 4, 12, 8, 20);
+  // old skins sometimes fill the hat layer with solid colour; the game ignores such a hat
+  let hat = true;
+  if (legacy) {
+    try {
+      const t = document.createElement('canvas');
+      t.width = t.height = 8;
+      const tg = t.getContext('2d');
+      tg.drawImage(img, 40, 8, 8, 8, 0, 0, 8, 8);
+      hat = tg.getImageData(0, 0, 8, 8).data.some((v, i) => i % 4 === 3 && v < 255);
+    } catch { /* remote image: pixels are not readable, draw the hat */ }
+  }
+  if (hat) part(40, 8, 8, 8, 4, 0);
+  if (!legacy) { part(20, 36, 8, 12, 4, 8); part(44, 36, w, 12, 4 - w, 8); part(52, 52, w, 12, 12, 8); part(4, 36, 4, 12, 4, 20); part(4, 52, 4, 12, 8, 20); }
+}
+
+function paintSkins() {
+  document.querySelectorAll('canvas[data-skin]').forEach(c => {
+    const img = new Image();
+    img.onload = () => drawSkin(c, img, c.dataset.variant === 'slim');
+    img.src = c.dataset.skin;
+  });
+  document.querySelectorAll('canvas[data-cape]').forEach(c => {
+    const img = new Image();
+    img.onload = () => {
+      const g = c.getContext('2d'), k = img.naturalWidth / 64;
+      g.imageSmoothingEnabled = false;
+      g.drawImage(img, k, k, 10 * k, 16 * k, 0, 0, 10, 16);
+    };
+    img.src = c.dataset.cape;
+  });
+}
+
+async function syncAccounts() {
+  state.accounts = await call('accounts:list');
+  renderAccount();
+}
+
+async function loadSkins() {
+  const sk = state.skins;
+  const ms = msAccounts();
+  if (!ms.some(a => a.id === sk.acc)) sk.acc = (ms.find(a => a.id === state.accounts.active) || ms[0])?.id || null;
+  sk.profile = null;
+  sk.error = null;
+  sk.library = await call('skins:library').catch(() => []);
+  drawSkinsView();
+  if (!sk.acc) return;
+  const acc = sk.acc;
+  try { sk.profile = await call('skins:profile', acc); } catch (e) { sk.error = e.message; }
+  if (sk.acc !== acc) return;
+  await syncAccounts();
+  drawSkinsView();
+}
+
+async function reloadLibrary() {
+  state.skins.library = await call('skins:library').catch(() => []);
+  drawSkinsView();
+}
+
+function drawSkinsView() {
+  const el = $('#skins-body');
+  if (!el || state.view !== 'skins') return;
+  const sk = state.skins, ms = msAccounts(), p = sk.profile;
+  const canApply = !!p;
+  let account;
+  if (!ms.length) {
+    account = `<div class="empty"><div class="big">No Microsoft account.</div>Skins and capes are changed on a Microsoft account. You can still collect skins in the library below.<br><br>
+      <button class="btn primary" data-act="nav" data-view="accounts">Sign in</button></div>`;
+  } else if (sk.error) {
+    account = `<div class="empty">${esc(sk.error)}<br><br><button class="btn" data-act="skin-reload">Try again</button></div>`;
+  } else if (!p) {
+    account = '<div class="empty"><span class="dot"></span> Loading your skin…</div>';
+  } else {
+    const worn = p.capes.find(c => c.active);
+    account = `
+      <div class="skin-now">
+        ${p.skin ? `<canvas class="skin big" width="16" height="32" data-skin="${esc(p.skin.url)}" data-variant="${p.skin.variant}"></canvas>` : '<span class="skin big ph">default</span>'}
+        <div>
+          <div class="name" style="font-size:22px;font-weight:500">${esc(p.name)}</div>
+          <div class="sub" style="margin-top:6px">${p.skin ? `${p.skin.variant === 'slim' ? 'Slim' : 'Classic'} model` : 'Default skin'} · ${worn ? `${esc(worn.name)} cape` : 'no cape'}</div>
+          ${ms.length > 1 ? `<select data-change="skin-acc" style="margin-top:14px;width:auto;min-width:200px">${ms.map(a => `<option value="${esc(a.id)}" ${a.id === sk.acc ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>` : ''}
+          <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
+            <button class="btn" data-act="skin-save" ${p.skin ? '' : 'disabled'}>${svg('dl')} Save to library</button>
+            <button class="btn" data-act="skin-reset" ${p.skin ? '' : 'disabled'}>Reset to default</button>
+          </div>
+        </div>
+      </div>
+      <h2 class="sec"><span>Capes</span><span>${String(p.capes.length).padStart(2, '0')}</span></h2>
+      ${p.capes.length ? `<div class="skgrid">
+        <div class="skcard ${worn ? '' : 'on'}"><span class="cape ph">—</span><span class="name">No cape</span>
+          ${worn ? '<button class="btn sm" data-act="cape" data-cape="">Wear none</button>' : '<span class="chip acc">active</span>'}</div>
+        ${p.capes.map(c => `<div class="skcard ${c.active ? 'on' : ''}"><canvas class="cape" width="10" height="16" data-cape="${esc(c.url)}"></canvas><span class="name">${esc(c.name)}</span>
+          ${c.active ? '<span class="chip acc">active</span>' : `<button class="btn sm primary" data-act="cape" data-cape="${esc(c.id)}">Wear</button>`}</div>`).join('')}
+      </div>` : '<p class="hint" style="margin-top:14px">This account owns no capes.</p>'}`;
+  }
+  el.innerHTML = `${account}
+    <h2 class="sec"><span>Library</span><span>${String(sk.library.length).padStart(2, '0')}</span></h2>
+    <div class="toolbar" style="margin-top:14px">
+      <button class="btn" data-act="skin-import">${svg('plus')} Add PNG</button>
+      <input type="text" id="skin-player" placeholder="Player name" maxlength="16" style="max-width:200px">
+      <button class="btn" data-act="skin-copy">Copy that player's skin</button>
+    </div>
+    ${sk.library.length ? `<div class="skgrid">${sk.library.map(s => `
+      <div class="skcard"><canvas class="skin" width="16" height="32" data-skin="${s.data}" data-variant="${s.variant}"></canvas>
+        <span class="name">${esc(s.name)}</span>
+        <div class="seg sm">${[['classic', 'Classic'], ['slim', 'Slim']].map(([v, l]) => `<button class="${s.variant === v ? 'on' : ''}" data-act="skin-variant" data-id="${s.id}" data-variant="${v}">${l}</button>`).join('')}</div>
+        <div style="display:flex;gap:6px">
+          <button class="btn sm primary" data-act="skin-apply" data-id="${s.id}" ${canApply ? '' : 'disabled'}>Wear</button>
+          <button class="btn sm danger" data-act="skin-del" data-id="${s.id}" title="Move to recycle bin">${svg('trash')}</button>
+        </div></div>`).join('')}</div>`
+      : '<div class="empty small">No skins saved yet. Add a PNG file or copy a player\'s skin.</div>'}`;
+  paintSkins();
+  $('#skin-player')?.addEventListener('keydown', e => { if (e.key === 'Enter') ACTIONS['skin-copy'](); });
+}
+
+/** Runs a skin or cape change on the account and shows the new profile. */
+async function skinChange(el, fn, msg) {
+  if (el) el.disabled = true;
+  const r = await attempt(fn);
+  if (!r) { if (el) el.disabled = false; return; }
+  state.skins.profile = r;
+  await syncAccounts();
+  drawSkinsView();
+  toast(msg);
 }
 
 // ---------- new instance modal ----------
@@ -722,13 +1006,16 @@ const ACTIONS = {
   install: async (d, el) => {
     el.disabled = true;
     el.textContent = 'Installing…';
-    const r = await attempt(() => call('modrinth:install', state.modsView.inst, d.project, state.modsView.type));
-    if (r) {
-      toast(`Installed ${r.join(', ')}`);
-      state.modsView.installed.add(d.project);
+    const mv = state.modsView, cf = mv.source === 'curseforge';
+    const r = await attempt(() => call(cf ? 'cf:install' : 'modrinth:install', mv.inst, d.project, mv.type));
+    const files = r && (cf ? r.installed : r);
+    if (files?.length) {
+      toast(`Installed ${files.join(', ')}`);
+      mv.installed.add(d.project);
       await refresh();
       renderModHits();
     } else { el.disabled = false; el.textContent = 'Install'; }
+    if (cf && r?.blocked.length) blockedModal(r.blocked, mv.inst);
   },
   iloader: async d => { await saveInst({ loader: d.loader }); },
   'pick-java': async () => { const p = await call('java:pick'); if (p) await saveInst({ javaPath: p }); },
@@ -770,6 +1057,31 @@ const ACTIONS = {
   'pick-jar': async d => { const p = await call('file:pickJar'); if (p) { await saveSetting(`${d.mod}Jar`, p); state.cm = await call('clientmods:status', null); render(); } },
   'tier-search': () => { const q = $('#tier-q')?.value.trim(); if (q) { state.tierQuery = q; showTiers(q, true); } },
   'tiers-of': d => { state.tierQuery = d.name; go('tiers'); },
+  'mods-source': d => { state.modsView.source = d.source; render(); },
+  'packs-source': d => { state.packsView.source = d.source; render(); },
+  'packs-more': () => searchPacks(false),
+  'pack-open': d => { const h = state.packsView.hits.find(x => x.id === d.project); if (h) openPack(h); },
+  'packs-import': () => installPack(async () => (await call('packs:import')) || undefined, null),
+  'skin-reload': () => loadSkins(),
+  'skin-import': async () => { const n = await attempt(() => call('skins:import')); if (n) { toast(`Added ${n} skin${n === 1 ? '' : 's'}.`); reloadLibrary(); } },
+  'skin-copy': async () => {
+    const name = $('#skin-player')?.value.trim();
+    if (!name) return;
+    if (await attempt(() => call('skins:fromPlayer', name))) { toast(`Saved the skin of ${name}.`); reloadLibrary(); }
+  },
+  'skin-save': async () => { if (await attempt(() => call('skins:saveCurrent', state.skins.acc))) { toast('Saved to the library.'); reloadLibrary(); } },
+  'skin-variant': async d => { await attempt(() => call('skins:variant', d.id, d.variant)); reloadLibrary(); },
+  'skin-del': async d => {
+    if (!confirm('Move this skin to the recycle bin?')) return;
+    await attempt(() => call('skins:remove', d.id));
+    reloadLibrary();
+  },
+  'skin-apply': (d, el) => skinChange(el, () => call('skins:apply', state.skins.acc, d.id), 'Skin changed.'),
+  'skin-reset': (_d, el) => {
+    if (!confirm('Go back to the default skin? Save the current one to the library first if you want to keep it.')) return;
+    skinChange(el, () => call('skins:reset', state.skins.acc), 'Skin reset to default.');
+  },
+  cape: (d, el) => skinChange(el, () => call('skins:cape', state.skins.acc, d.cape || null), d.cape ? 'Cape changed.' : 'Cape hidden.'),
   'copy-code': d => { navigator.clipboard.writeText(d.code); toast('Code copied.'); },
 };
 
@@ -806,6 +1118,7 @@ document.addEventListener('change', e => {
     return render();
   }
   if (t.dataset.change === 'mods-inst') { state.modsView.inst = t.value; return render(); }
+  if (t.dataset.change === 'skin-acc') { state.skins.acc = t.value; return loadSkins(); }
   if (t.dataset.set) {
     const k = t.dataset.set;
     let v = t.type === 'checkbox' ? t.checked : t.type === 'number' ? (t.value === '' ? null : Number(t.value)) : t.value.trim();
@@ -828,6 +1141,10 @@ document.addEventListener('input', e => {
   if (t.dataset.input === 'mod-filter') {
     const f = t.value.toLowerCase();
     document.querySelectorAll('#imods [data-filter]').forEach(li => { li.style.display = li.dataset.filter.includes(f) ? '' : 'none'; });
+  }
+  if (t.dataset.input === 'packs-q') {
+    clearTimeout(qTimer);
+    qTimer = setTimeout(() => { state.packsView.query = t.value.trim(); searchPacks(true); }, 300);
   }
   if (t.dataset.input === 'mods-q') {
     clearTimeout(qTimer);

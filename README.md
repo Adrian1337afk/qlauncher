@@ -20,8 +20,13 @@ and qtiers ready to play like NoRisk Client.
   PVPHQ and TierMC at once, with the same parsing and colors as the qtiers mod.
   Home shows your own best tier on each list.
 - **Mods**: list, enable/disable (`.jar.disabled`, same as Prism), remove, add
-  local jars, and browse Modrinth (mods, resource packs, shaders) with required
-  dependencies installed automatically.
+  local jars, and browse Modrinth or CurseForge (mods, resource packs, shaders)
+  with required dependencies installed automatically.
+- **Modpacks**: search Modrinth or CurseForge and install a pack as a new
+  instance, or import a Modrinth `.mrpack` or CurseForge `.zip` file. Fabric
+  and vanilla packs only.
+- **Skins and capes**: change the skin and cape of a Microsoft account, and
+  keep a library of skins (PNG files, your current skin, or any player's skin).
 - **Java**: picks the major version each Minecraft version asks for, uses an
   installed one if present, otherwise downloads Eclipse Temurin.
 - **Accounts**: Microsoft sign-in (built in) and offline accounts.
@@ -48,6 +53,13 @@ with Electron safeStorage. It uses the public client ID of the official Minecraf
 launcher, like many open-source launchers, so no Azure setup is needed. If you
 have your own Azure app with Minecraft API access, put its client ID in Settings
 to get the device code sign-in as well.
+
+## CurseForge
+
+CurseForge only answers launchers that send an API key. Get a free one at
+console.curseforge.com and paste it in Settings > CurseForge. Some authors do
+not allow downloads outside the CurseForge site; qlauncher lists those files
+with a link so you can download them by hand.
 
 ## Building the exe
 

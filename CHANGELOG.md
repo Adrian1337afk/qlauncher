@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.0 (2026-11-15)
+
+### Added
+- **Skins page.** Change the skin and cape of a Microsoft account, or reset to the default skin.
+  A skin library keeps PNG files, your current skin, or any player's skin, each as Classic or Slim.
+- **Modpacks page.** Search Modrinth or CurseForge and install a pack as a new instance, with a
+  version picker. "Import file" takes a Modrinth `.mrpack` or a CurseForge `.zip`. Fabric and
+  vanilla packs only.
+- **CurseForge as a mod source.** The Mods page switches between Modrinth and CurseForge for mods,
+  resource packs and shaders. CurseForge needs a free API key in Settings. Files whose authors block
+  third-party downloads are listed with a link for manual download.
+- The qclient tile on Home shows the qclient logo.
+
+### Notes
+- Skin and cape changes on a real account and live CurseForge calls were not tested before release.
+
 ## 0.2.0 (2026-11-15)
 
 ### Added

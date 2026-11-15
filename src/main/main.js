@@ -14,6 +14,9 @@ const instances = require('./instances');
 const modrinth = require('./modrinth');
 const clientmods = require('./clientmods');
 const tiers = require('./tiers');
+const skins = require('./skins');
+const curseforge = require('./curseforge');
+const packs = require('./packs');
 
 const DEFAULT_SETTINGS = {
   memoryMin: 512,
@@ -22,6 +25,7 @@ const DEFAULT_SETTINGS = {
   width: null,
   height: null,
   msClientId: '',
+  curseforgeKey: '',
   qclientJar: '',
   qclientRepo: '',
   qtiersJar: '',
@@ -180,6 +184,34 @@ const handlers = {
   'modrinth:install': (_e, id, project, type) =>
     modrinth.install(id, project, type, line => send('log', { id, line: `[qlauncher] ${line}` })),
   'modrinth:installed': (_e, id) => modrinth.installedIds(id),
+
+  'cf:search': (_e, q) => curseforge.search(settings().curseforgeKey, q),
+  'cf:install': (_e, id, project, type) =>
+    curseforge.install(settings().curseforgeKey, id, project, type, line => send('log', { id, line: `[qlauncher] ${line}` })),
+  'cf:installed': (_e, id) => curseforge.installedIds(id),
+
+  'packs:versions': (_e, source, project) =>
+    source === 'curseforge' ? packs.curseforgeVersions(settings().curseforgeKey, project) : packs.modrinthVersions(project),
+  'packs:install': (_e, opts) => packs.installRemote(opts, p => send('progress', { id: null, ...p }), settings().curseforgeKey),
+  'packs:import': async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Modpack', extensions: ['mrpack', 'zip'] }] });
+    if (r.canceled) return null;
+    return packs.importFile(r.filePaths[0], {}, p => send('progress', { id: null, ...p }), settings().curseforgeKey);
+  },
+
+  'skins:profile': (_e, acc) => skins.profile(acc, settings().msClientId),
+  'skins:library': () => skins.library(),
+  'skins:import': async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], filters: [{ name: 'Skin', extensions: ['png'] }] });
+    return r.canceled ? 0 : skins.addFiles(r.filePaths);
+  },
+  'skins:fromPlayer': (_e, name) => skins.addFromPlayer(name),
+  'skins:saveCurrent': (_e, acc) => skins.addCurrent(acc, settings().msClientId),
+  'skins:variant': (_e, id, variant) => skins.setVariant(id, variant),
+  'skins:remove': (_e, id) => skins.remove(id),
+  'skins:apply': (_e, acc, id) => skins.apply(acc, settings().msClientId, id),
+  'skins:reset': (_e, acc) => skins.reset(acc, settings().msClientId),
+  'skins:cape': (_e, acc, cape) => skins.setCape(acc, settings().msClientId, cape),
 
   'clientmods:status': (_e, ver) => clientmods.status(settings(), ver),
   'tiers:lookup': (_e, query) => tiers.lookup(query),
