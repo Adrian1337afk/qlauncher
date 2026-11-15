@@ -255,6 +255,8 @@ const VIEWS = {
         <input type="search" placeholder="Filter instances" data-input="inst-filter" value="${esc(state.instFilter || '')}">
         <span class="grow"></span>
         <button class="btn" data-act="data-folder">${svg('folder')} Data folder</button>
+        <button class="btn" data-act="packs-app" title="Copy an instance from the Modrinth App">${svg('dl')} From Modrinth App</button>
+        <button class="btn" data-act="packs-import" title="Modrinth .mrpack or CurseForge .zip">${svg('folder')} Import file</button>
         <button class="btn primary" data-act="new">${svg('plus')} New instance</button>
       </div>
       <ul class="rows" id="inst-rows">${instRows()}</ul>`;
@@ -313,6 +315,7 @@ const VIEWS = {
         ${srcSeg(pv.source, 'packs-source')}
         <input type="search" placeholder="Search ${pv.source === 'curseforge' ? 'CurseForge' : 'Modrinth'} modpacks" data-input="packs-q" value="${esc(pv.query)}">
         <span class="grow"></span>
+        <button class="btn" data-act="packs-app" title="Copy an instance from the Modrinth App">${svg('dl')} From Modrinth App</button>
         <button class="btn" data-act="packs-import" title="Modrinth .mrpack or CurseForge .zip">${svg('folder')} Import file</button>
       </div>
       <ul class="rows" id="pack-rows"><li class="empty">Searching…</li></ul>
@@ -489,6 +492,7 @@ function settingsTab(i) {
     <h2 class="sec"><span>Danger zone</span></h2>
     <div style="display:flex;gap:10px;margin-top:14px">
       <button class="btn" data-act="dup" data-id="${esc(i.id)}">Duplicate</button>
+      <button class="btn" data-act="export" data-id="${esc(i.id)}" title="Save as a Modrinth .mrpack file">Export .mrpack</button>
       <button class="btn danger" data-act="del" data-id="${esc(i.id)}">${svg('trash')} Move to recycle bin</button>
     </div>`;
 }
@@ -1061,6 +1065,32 @@ const ACTIONS = {
   'packs-source': d => { state.packsView.source = d.source; render(); },
   'packs-more': () => searchPacks(false),
   'pack-open': d => { const h = state.packsView.hits.find(x => x.id === d.project); if (h) openPack(h); },
+  'packs-app': async () => {
+    const list = await attempt(() => call('packs:appList'));
+    if (!list) return;
+    if (!list.length) return toast('No Modrinth App instances found on this computer.', true);
+    const bg = document.createElement('div');
+    bg.className = 'modal-bg';
+    bg.innerHTML = `<div class="modal" role="dialog" aria-label="Import from Modrinth App"><h3>Modrinth App instances</h3>
+      <p class="tag" style="margin-top:12px">Importing copies the instance with its mods, worlds and settings. The original stays in the Modrinth App.</p>
+      <ul class="rows" style="margin-top:14px">${list.map((p, n) => { const ok = p.loader === 'fabric' || p.loader === 'vanilla'; return `<li class="row row-plain" style="grid-template-columns:1fr auto">
+        <span style="min-width:0"><span class="name" style="font-size:13px">${esc(p.name)}</span><span class="sub">${esc(p.mcVersion)} · ${esc(p.loader)}</span></span>
+        <button class="btn sm" data-n="${n}" ${ok ? '' : 'disabled title="Fabric and vanilla only"'}>Import</button></li>`; }).join('')}</ul>
+      <div class="foot"><button class="btn primary" id="b-ok">Close</button></div></div>`;
+    document.body.appendChild(bg);
+    bg.addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      bg.remove();
+      const p = list[b.dataset.n];
+      if (p) installPack(() => call('packs:importApp', p.path), p.name);
+    });
+  },
+  export: async d => {
+    const r = await attempt(() => call('packs:export', d.id));
+    setStatus('Ready.');
+    if (r) toast(`Exported to ${r.file}. ${r.hosted} file${r.hosted === 1 ? '' : 's'} from Modrinth, ${r.bundled} bundled.`);
+  },
   'packs-import': () => installPack(async () => (await call('packs:import')) || undefined, null),
   'skin-reload': () => loadSkins(),
   'skin-import': async () => { const n = await attempt(() => call('skins:import')); if (n) { toast(`Added ${n} skin${n === 1 ? '' : 's'}.`); reloadLibrary(); } },

@@ -198,6 +198,14 @@ const handlers = {
     if (r.canceled) return null;
     return packs.importFile(r.filePaths[0], {}, p => send('progress', { id: null, ...p }), settings().curseforgeKey);
   },
+  'packs:export': async (_e, id) => {
+    const inst = instances.get(id);
+    const r = await dialog.showSaveDialog(win, { defaultPath: `${inst.name.replace(/[<>:"/\\|?*]/g, '_')}.mrpack`, filters: [{ name: 'Modrinth pack', extensions: ['mrpack'] }] });
+    if (r.canceled) return null;
+    return packs.exportMrpack(id, r.filePath, p => send('progress', { id: null, ...p }));
+  },
+  'packs:appList': () => packs.appInstances(),
+  'packs:importApp': (_e, profile) => packs.importApp(profile, p => send('progress', { id: null, ...p })),
 
   'skins:profile': (_e, acc) => skins.profile(acc, settings().msClientId),
   'skins:library': () => skins.library(),

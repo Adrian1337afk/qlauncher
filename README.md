@@ -23,7 +23,8 @@ and qtiers ready to play like NoRisk Client.
   local jars, and browse Modrinth or CurseForge (mods, resource packs, shaders)
   with required dependencies installed automatically.
 - **Modpacks**: search Modrinth or CurseForge and install a pack as a new
-  instance, or import a Modrinth `.mrpack` or CurseForge `.zip` file. Fabric
+  instance, import a Modrinth `.mrpack` or CurseForge `.zip` file, copy an
+  instance from the Modrinth App, or export an instance as `.mrpack`. Fabric
   and vanilla packs only.
 - **Skins and capes**: change the skin and cape of a Microsoft account, and
   keep a library of skins (PNG files, your current skin, or any player's skin).

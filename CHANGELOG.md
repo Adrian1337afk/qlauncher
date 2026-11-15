@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.2 (2026-11-15)
+
+### Added
+- **Import from the Modrinth App.** Modpacks > From Modrinth App lists the app's instances and
+  copies one (mods, worlds, settings) into a new qlauncher instance. Fabric and vanilla only.
+- **Export as .mrpack.** Instance settings > Export .mrpack saves the instance as a Modrinth pack.
+  Files Modrinth hosts are listed as downloads; other mods, resource packs and shaders, plus
+  `config`, `options.txt` and `servers.dat`, are bundled. Worlds and disabled mods are left out.
+
 ## 0.3.1 (2026-11-15)
 
 ### Security
