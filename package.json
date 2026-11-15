@@ -1,0 +1,58 @@
+{
+  "name": "qlauncher",
+  "productName": "qlauncher",
+  "version": "0.2.0",
+  "description": "Minecraft launcher: instances, mods, qclient and qtiers in one place.",
+  "main": "src/main/main.js",
+  "author": "qdran",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "check": "node --check src/main/main.js && node --check src/main/minecraft.js",
+    "dist": "node scripts/bundle-clientmods.js && electron-builder --win nsis portable"
+  },
+  "build": {
+    "appId": "de.qdran.qlauncher",
+    "productName": "qlauncher",
+    "copyright": "© 2026 qdran",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "build/icon.png",
+      "package.json",
+      "node_modules/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "build/clientmods",
+        "to": "clientmods"
+      }
+    ],
+    "win": {
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "artifactName": "qlauncher-${version}-setup.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "qlauncher"
+    },
+    "portable": {
+      "artifactName": "qlauncher-${version}-portable.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^38.8.6",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "@fontsource/syne": "^5.3.0",
+    "adm-zip": "^0.6.1"
+  }
+}
