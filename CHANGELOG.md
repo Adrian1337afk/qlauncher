@@ -1,0 +1,44 @@
+# Changelog
+
+## 0.2.0 (2026-11-15)
+
+### Added
+- **qtiers built in.** Fabric instances can switch on qtiers next to qclient. qlauncher keeps the mod,
+  Fabric API and Mod Menu in the mods folder before every launch.
+- **Tiers page.** Look up any player on MCTiers, PvPTiers, SubTiers, MCPVP, PVPHQ and TierMC at once,
+  with the same parsing and colors as the qtiers mod. Home shows your own best tier on each list.
+- **Built-in Microsoft sign-in.** Microsoft's own login page opens in a window and uses the public
+  client ID of the official Minecraft launcher, so no Azure app is needed. Each sign-in uses a fresh
+  in-memory session. The device code sign-in still works when you set your own Azure client ID.
+- **Client mods ship inside the exe.** The 0.1.0 exe shipped no mod jars. `npm run dist` now copies the newest qclient and qtiers builds into
+  the exe, so a fresh install works offline.
+
+### Changed
+- qclient and qtiers share one "client mods" system. The jar is chosen in this order: the override jar
+  in Settings, the newest local build in the source folder, the builds inside the exe, the latest
+  GitHub release.
+- A jar is matched to Minecraft versions by the range in its `fabric.mod.json`, so one build can cover
+  several versions (for example qtiers 26.1 covers 26.1 to 26.1.2).
+- Settings has a section for each client mod, with its own source folder and override jar.
+- The client mod switches are disabled, with a reason, when no build covers the instance's version.
+
+### Bundled
+- qtiers 1.6.1 for 1.21.4, 1.21.8, 1.21.11, 26.1, 26.2 and 26.3.
+- qclient 0.4.2 for 1.21.11 and 0.4.1 for 26.3.
+
+## 0.1.0 (2026-11-14)
+
+First release.
+
+- **Instances**: one folder per instance. Any vanilla version from Mojang's manifest, or Fabric with any
+  loader build. Per-instance memory, Java, JVM arguments and window size. Duplicate, open folders,
+  move to the recycle bin.
+- **Mods**: list, enable/disable (`.jar.disabled`), remove, add local jars, and browse Modrinth (mods,
+  resource packs, shaders) with required dependencies installed automatically.
+- **qclient**: switch it on for a Fabric instance and qlauncher keeps qclient, Fabric API and Mod Menu
+  in the mods folder.
+- **Java**: picks the major version each Minecraft version needs, uses an installed one if present,
+  otherwise downloads Eclipse Temurin.
+- **Accounts**: offline accounts and Microsoft sign-in by device code (needs your own Azure client ID).
+  Tokens are encrypted with Electron safeStorage.
+- **Log console** with per-instance output, play time and last played tracking.
