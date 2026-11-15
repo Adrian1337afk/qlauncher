@@ -71,7 +71,9 @@ async function backupWorld(instId, name) {
 function nbt(buf) {
   let p = 0;
   const str = () => { const n = buf.readUInt16BE(p); p += 2 + n; return buf.toString('utf8', p - n, p); };
-  const skip = size => { const n = buf.readInt32BE(p); p += 4 + n * size; return null; };
+  // a count can never be negative or larger than what is left of the file: a crafted one would loop or eat memory
+  const count = () => { const n = buf.readInt32BE(p); p += 4; if (n < 0 || n > buf.length - p) throw new Error('Not an NBT file.'); return n; };
+  const skip = size => { p += count() * size; return null; };
   const val = (t, depth = 0) => {
     if (depth > 64) throw new Error('NBT nested too deep.');
     switch (t) {
@@ -83,7 +85,7 @@ function nbt(buf) {
       case 6: p += 8; return buf.readDoubleBE(p - 8);
       case 7: return skip(1);
       case 8: return str();
-      case 9: { const et = buf[p++]; const n = buf.readInt32BE(p); p += 4; return Array.from({ length: Math.max(0, n) }, () => val(et, depth + 1)); }
+      case 9: { const et = buf[p++]; const n = count(); if (n && !et) throw new Error('Not an NBT file.'); return Array.from({ length: n }, () => val(et, depth + 1)); }
       case 10: { const o = Object.create(null); for (;;) { const tt = buf[p++]; if (!tt) return o; const k = str(); o[k] = val(tt, depth + 1); } }
       case 11: return skip(4);
       case 12: return skip(8);

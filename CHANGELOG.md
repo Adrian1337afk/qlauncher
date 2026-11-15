@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1 (2026-11-15)
+
+### Security
+- **Servers tab.** A crafted `servers.dat` (for example inside a downloaded modpack) could make
+  the launcher hang when the instance's Servers tab was opened. Lengths in the file are now checked.
+
 ## 0.4.0 (2026-11-15)
 
 ### Added
