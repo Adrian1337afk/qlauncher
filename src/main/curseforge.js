@@ -75,20 +75,22 @@ async function install(key, instId, modId, type = 'mod', log = () => {}, seen = 
   const file = list.find(f => f.releaseType === 1) || list[0];
   if (!file) throw new Error(`No ${type === 'mod' ? 'Fabric ' : ''}file of this project for Minecraft ${inst.mcVersion}.`);
 
+  // the file name comes from the API: keep only its last part so it cannot leave the folder
+  const fileName = path.basename(String(file.fileName));
   if (!file.downloadUrl) {
     const mod = (await get(key, `/mods/${modId}`)).data;
-    out.blocked.push({ name: file.fileName, url: `${mod.links.websiteUrl}/files/${file.id}` });
+    out.blocked.push({ name: fileName, url: `${mod.links.websiteUrl}/files/${file.id}` });
   } else {
     const dir = path.join(inst.gameDir, FOLDER[CLASS[type]] || 'mods');
     const map = { ...(inst.curseforge || {}) };
-    if (map[modId] && map[modId] !== file.fileName) await fsp.rm(path.join(dir, map[modId]), { force: true });
-    log(`Installing ${file.fileName}`);
-    await net.download(file.downloadUrl, path.join(dir, file.fileName), { sha1: sha1Of(file), size: file.fileLength });
+    if (map[modId] && map[modId] !== fileName) await fsp.rm(path.join(dir, path.basename(String(map[modId]))), { force: true });
+    log(`Installing ${fileName}`);
+    await net.download(file.downloadUrl, path.join(dir, fileName), { sha1: sha1Of(file), size: file.fileLength });
     if (type === 'mod') {
-      map[modId] = file.fileName;
+      map[modId] = fileName;
       await instances.update(instId, { curseforge: map });
     }
-    out.installed.push(file.fileName);
+    out.installed.push(fileName);
   }
 
   for (const dep of file.dependencies || []) {

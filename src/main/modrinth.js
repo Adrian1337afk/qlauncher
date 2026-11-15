@@ -45,21 +45,23 @@ async function install(instId, project, type = 'mod', log = () => {}, seen = new
   const v = await bestVersion(project, inst, type);
   if (!v) throw new Error(`No ${inst.loader} build of "${project}" for Minecraft ${inst.mcVersion}.`);
   const file = v.files.find(f => f.primary) || v.files[0];
+  // the file name comes from the API: keep only its last part so it cannot leave the folder
+  const filename = path.basename(String(file.filename));
   const dir = path.join(inst.gameDir, folderFor(type));
   const map = { ...(inst.modrinth || {}) };
 
   // replace an older file of the same project
   const old = map[v.project_id];
-  if (old && old !== file.filename) await fsp.rm(path.join(dir, old), { force: true });
+  if (old && old !== filename) await fsp.rm(path.join(dir, path.basename(String(old))), { force: true });
 
-  log(`Installing ${file.filename}`);
-  await net.download(file.url, path.join(dir, file.filename), { sha1: file.hashes?.sha1, size: file.size });
+  log(`Installing ${filename}`);
+  await net.download(file.url, path.join(dir, filename), { sha1: file.hashes?.sha1, size: file.size });
   if (type === 'mod') {
-    map[v.project_id] = file.filename;
+    map[v.project_id] = filename;
     await instances.update(instId, { modrinth: map });
   }
 
-  const out = [file.filename];
+  const out = [filename];
   for (const dep of v.dependencies || []) {
     if (dep.dependency_type !== 'required' || !dep.project_id) continue;
     if (instances.get(instId).modrinth?.[dep.project_id]) continue;

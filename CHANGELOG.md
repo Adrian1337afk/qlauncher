@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.1 (2026-11-15)
+
+### Security
+- **Modpack downloads.** Every download link of every file in a Modrinth pack must now be `https`
+  on a host the format allows. Before, only the first link of each file was checked, so a malicious
+  pack could download from any server through a second link. Every file must also carry a checksum.
+- **File names from mod sites.** File names sent by CurseForge and Modrinth are cut down to their
+  last part before use, so a name with `..` in it cannot write or delete a file outside the
+  instance's folder.
+
+Update from 0.3.0 if you install modpacks from files you did not make yourself.
+
 ## 0.3.0 (2026-11-15)
 
 ### Added

@@ -62,9 +62,16 @@ async function installMrpack(zip, opts, progress) {
   if (!dep.minecraft) throw new Error('The pack does not say which Minecraft version it needs.');
 
   const files = (idx.files || []).filter(f => f.env?.client !== 'unsupported');
+  // every mirror of every file must be https on an allowed host, not only the first one
   for (const f of files) {
-    const host = new URL(f.downloads[0]).hostname;
-    if (!MR_HOSTS.includes(host)) throw new Error(`The pack downloads from ${host}, which Modrinth packs may not use.`);
+    if (!Array.isArray(f.downloads) || !f.downloads.length) throw new Error(`The pack lists no download for ${f.path}.`);
+    // the format requires a hash; with it a download is checked whatever server answers in the end
+    if (!/^[0-9a-f]{40}$/i.test(f.hashes?.sha1 || '')) throw new Error(`The pack gives no checksum for ${f.path}.`);
+    for (const d of f.downloads) {
+      let u;
+      try { u = new URL(d); } catch { throw new Error(`The pack has a broken download link for ${f.path}.`); }
+      if (u.protocol !== 'https:' || !MR_HOSTS.includes(u.hostname)) throw new Error(`The pack downloads from ${u.hostname || d}, which Modrinth packs may not use.`);
+    }
   }
 
   const inst = await instances.create({
@@ -107,7 +114,7 @@ async function curseforgeVersions(key, modId) {
   const list = await curseforge.files(key, modId);
   return list.filter(f => f.downloadUrl).map(f => ({
     id: String(f.id), name: f.displayName,
-    file: { url: f.downloadUrl, filename: f.fileName, sha1: curseforge.sha1Of(f), size: f.fileLength },
+    file: { url: f.downloadUrl, filename: path.basename(String(f.fileName)), sha1: curseforge.sha1Of(f), size: f.fileLength },
   }));
 }
 
@@ -137,12 +144,13 @@ async function installCfPack(zip, opts, progress, key) {
     for (const f of files) {
       const mod = modOf.get(f.modId);
       const folder = curseforge.FOLDER[mod?.classId] || 'mods';
+      const fileName = path.basename(String(f.fileName));
       if (!f.downloadUrl) {
-        blocked.push({ name: f.fileName, folder, url: mod ? `${mod.links.websiteUrl}/files/${f.id}` : `https://www.curseforge.com/minecraft/mc-mods` });
+        blocked.push({ name: fileName, folder, url: mod ? `${mod.links.websiteUrl}/files/${f.id}` : `https://www.curseforge.com/minecraft/mc-mods` });
         continue;
       }
-      if (folder === 'mods') map[String(f.modId)] = f.fileName;
-      tasks.push(() => net.download(f.downloadUrl, inside(inst.gameDir, path.join(folder, path.basename(f.fileName))), { sha1: curseforge.sha1Of(f), size: f.fileLength }));
+      if (folder === 'mods') map[String(f.modId)] = fileName;
+      tasks.push(() => net.download(f.downloadUrl, inside(inst.gameDir, path.join(folder, fileName)), { sha1: curseforge.sha1Of(f), size: f.fileLength }));
     }
     await net.pool(tasks, 8, (current, total) => progress({ text: 'Downloading pack files', current, total }));
     progress({ text: 'Copying pack settings' });

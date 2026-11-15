@@ -1,7 +1,7 @@
 {
   "name": "qlauncher",
   "productName": "qlauncher",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Minecraft launcher: instances, mods, qclient and qtiers in one place.",
   "main": "src/main/main.js",
   "author": "qdran",
