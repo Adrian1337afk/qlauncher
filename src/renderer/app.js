@@ -73,7 +73,9 @@ function playtime(ms) {
 const fmtNum = n => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n));
 
 const CM = ['qclient', 'qtiers'];
-const instSub = i => [i.mcVersion, i.loader === 'fabric' ? 'Fabric' : 'Vanilla', ...CM.filter(m => i[m])].join(' · ');
+const LOADER_NAME = { fabric: 'Fabric', quilt: 'Quilt', forge: 'Forge', neoforge: 'NeoForge' };
+const modded = i => i.loader in LOADER_NAME;
+const instSub = i => [i.mcVersion, LOADER_NAME[i.loader] || 'Vanilla', ...CM.filter(m => i[m])].join(' · ');
 const tile = i => (i.icon
   ? `<span class="tile pic"><img src="${esc(i.icon)}" alt=""></span>`
   : `<span class="tile${i.qclient || i.qtiers ? ' qc' : ''}">${esc((i.name[0] || '?').toUpperCase())}</span>`);
@@ -245,7 +247,22 @@ const VIEWS = {
           <h2 class="sec"><span>Your tiers</span><span>06</span></h2>
           <ul class="rows" id="home-tiers">${activeAccount() ? '<li class="empty small">Loading tiers…</li>' : '<li class="empty small">Add an account to see your tiers.</li>'}</ul>
         </section>
-      </div>`;
+      </div>
+      <section style="margin-top:48px">
+        <h2 class="sec"><span>Servers</span><span>${String(servers().length).padStart(2, '0')}</span></h2>
+        <ul class="rows">${servers().map((a, n) => `
+          <li class="row row-plain" style="grid-template-columns:44px 1fr auto">
+            <span class="tile" data-srv-icon="${n}">${esc(a[0].toUpperCase())}</span>
+            <span style="min-width:0"><span class="name">${esc(a)}</span><span class="sub" data-srv-sub="${n}">Asking the server…</span></span>
+            <span class="acts"><button class="btn sm primary" data-act="srv-join" data-n="${n}" ${sel && !running && !busy ? '' : 'disabled'}>Join</button>
+              <button class="btn sm danger" data-act="srv-del" data-n="${n}" title="Remove from this list">${svg('trash')}</button></span>
+          </li>`).join('') || '<li class="empty small">No servers yet. Add one to join it with one click.</li>'}
+        </ul>
+        <div style="display:flex;gap:10px;margin-top:14px;max-width:520px">
+          <input type="text" id="srv-addr" placeholder="play.example.com" maxlength="260" aria-label="Server address">
+          <button class="btn" data-act="srv-add">${svg('plus')} Add server</button>
+        </div>
+      </section>`;
   },
 
   instances() {
@@ -255,7 +272,7 @@ const VIEWS = {
         <input type="search" placeholder="Filter instances" data-input="inst-filter" value="${esc(state.instFilter || '')}">
         <span class="grow"></span>
         <button class="btn" data-act="data-folder">${svg('folder')} Data folder</button>
-        <button class="btn" data-act="packs-app" title="Copy an instance from the Modrinth App">${svg('dl')} From Modrinth App</button>
+        <button class="btn" data-act="packs-app" title="Modrinth App, Prism Launcher, MultiMC or CurseForge app">${svg('dl')} From another launcher</button>
         <button class="btn" data-act="packs-import" title="Modrinth .mrpack or CurseForge .zip">${svg('folder')} Import file</button>
         <button class="btn primary" data-act="new">${svg('plus')} New instance</button>
       </div>
@@ -279,9 +296,9 @@ const VIEWS = {
           ${svg('play')} ${busy ? 'Preparing' : i.running ? 'Stop' : 'Play'}</button>
       </div>
       <div class="tabs">
-        ${[['mods', 'Mods'], ['settings', 'Settings'], ['log', 'Log']].map(([t, l]) => `<button class="${tab === t ? 'on' : ''}" data-act="tab" data-tab="${t}">${l}</button>`).join('')}
+        ${[['mods', 'Mods'], ['worlds', 'Worlds'], ['resourcepacks', 'Resource packs'], ['shaders', 'Shaders'], ['screenshots', 'Screenshots'], ['servers', 'Servers'], ['settings', 'Settings'], ['log', 'Log']].map(([t, l]) => `<button class="${tab === t ? 'on' : ''}" data-act="tab" data-tab="${t}">${l}</button>`).join('')}
       </div>
-      <div id="tab-body">${tab === 'settings' ? settingsTab(i) : tab === 'log' ? logTab(i) : '<div class="empty">Loading mods…</div>'}</div>`;
+      <div id="tab-body">${tab === 'settings' ? settingsTab(i) : tab === 'log' ? logTab(i) : '<div class="empty">Loading…</div>'}</div>`;
   },
 
   mods() {
@@ -301,7 +318,7 @@ const VIEWS = {
         ${srcSeg(mv.source, 'mods-source')}
         <input type="search" placeholder="Search ${mv.source === 'curseforge' ? 'CurseForge' : 'Modrinth'}" data-input="mods-q" value="${esc(mv.query)}">
       </div>
-      ${inst.loader !== 'fabric' && mv.type === 'mod' ? '<p class="hint">This is a vanilla instance. Switch it to Fabric in its Settings tab to install mods.</p>' : ''}
+      ${!modded(inst) && mv.type === 'mod' ? '<p class="hint">This is a vanilla instance. Switch it to Fabric in its Settings tab to install mods.</p>' : ''}
       <ul class="rows" id="mod-rows"><li class="empty">Searching…</li></ul>
       <div style="text-align:center;margin-top:18px" id="mods-more"></div>`;
   },
@@ -310,12 +327,12 @@ const VIEWS = {
     const pv = state.packsView;
     return `
       <h1 class="page">Modpacks</h1>
-      <p class="tag" style="margin:-10px 0 18px">Install a pack as a new instance. Fabric and vanilla packs only.</p>
+      <p class="tag" style="margin:-10px 0 18px">Install a pack as a new instance.</p>
       <div class="toolbar">
         ${srcSeg(pv.source, 'packs-source')}
         <input type="search" placeholder="Search ${pv.source === 'curseforge' ? 'CurseForge' : 'Modrinth'} modpacks" data-input="packs-q" value="${esc(pv.query)}">
         <span class="grow"></span>
-        <button class="btn" data-act="packs-app" title="Copy an instance from the Modrinth App">${svg('dl')} From Modrinth App</button>
+        <button class="btn" data-act="packs-app" title="Modrinth App, Prism Launcher, MultiMC or CurseForge app">${svg('dl')} From another launcher</button>
         <button class="btn" data-act="packs-import" title="Modrinth .mrpack or CurseForge .zip">${svg('folder')} Import file</button>
       </div>
       <ul class="rows" id="pack-rows"><li class="empty">Searching…</li></ul>
@@ -400,6 +417,10 @@ const VIEWS = {
       <label class="field"><span>API key</span><input type="password" data-set="curseforgeKey" value="${esc(s.curseforgeKey)}" placeholder="none"></label>
       <p class="hint">Needed for CurseForge mods and modpacks. Free at console.curseforge.com. Modrinth works without a key.</p>
 
+      <h2 class="sec"><span>Discord</span></h2>
+      <label class="field"><span>Application ID</span><input type="text" data-set="discordId" value="${esc(s.discordId)}" placeholder="off" inputmode="numeric"></label>
+      <p class="hint">Shows what you play in Discord. Create an application at discord.com/developers, name it qlauncher, and paste its ID here. Empty switches it off.</p>
+
       <h2 class="sec"><span>Microsoft login</span></h2>
       <label class="field"><span>Azure application (client) ID</span><input type="text" data-set="msClientId" value="${esc(s.msClientId)}" placeholder="00000000-0000-0000-0000-000000000000"></label>
       <p class="hint">Optional. Only for the device code sign-in with your own Azure app; the normal "Sign in with Microsoft" button works without it.</p>
@@ -409,6 +430,97 @@ const VIEWS = {
       <button class="btn" style="margin-top:10px" data-act="data-folder">${svg('folder')} Open data folder</button>`;
   },
 };
+
+const servers = () => state.settings.servers || [];
+
+/** Fills in the status of each server row on Home. */
+function pingServers() {
+  servers().forEach(async (a, n) => {
+    const r = await call('servers:ping', a).catch(() => ({ online: false }));
+    const sub = document.querySelector(`[data-srv-sub="${n}"]`);
+    if (!sub || servers()[n] !== a) return;
+    sub.textContent = r.online ? `${r.players}/${r.max} players · ${r.version} · ${r.ms} ms${r.motd ? ` · ${r.motd}` : ''}` : 'Offline or not reachable';
+    if (r.icon) { const img = new Image(); img.src = r.icon; img.alt = ''; const t = document.querySelector(`[data-srv-icon="${n}"]`); t.classList.add('pic'); t.replaceChildren(img); }
+  });
+}
+
+const words = k => k.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLowerCase();
+
+/** Shows the on/off options of qclient and qtiers under the instance settings. */
+async function loadModCfg() {
+  const i = getInst(state.detail.id);
+  const mods = i ? CM.filter(m => i[m]) : [];
+  const got = await Promise.all(mods.map(m => call('modcfg:get', i.id, m).catch(() => null)));
+  const el = $('#cmcfg');
+  if (!el || state.detail.id !== i?.id) return;
+  el.innerHTML = mods.map((mod, n) => {
+    const list = got[n];
+    if (!list) return `<h2 class="sec"><span>${mod} options</span></h2><p class="hint" style="margin-top:12px">${mod} writes its settings on the first start. Play this instance once, then they show up here.</p>`;
+    const groups = [...new Set(list.map(s => s.group))];
+    return groups.map(g => `<h2 class="sec"><span>${mod} ${esc(words(g))}</span><span>${String(list.filter(s => s.group === g).length).padStart(2, '0')}</span></h2>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px 28px;margin-top:16px">${list.filter(s => s.group === g).map(s =>
+        `<label class="switch"><input type="checkbox" data-cfg="${esc(JSON.stringify(s.path))}" data-mod="${mod}" ${s.value ? 'checked' : ''}><i></i>${esc(words(s.label))}</label>`).join('')}</div>`).join('');
+  }).join('');
+}
+
+const SUBDIR = { worlds: 'saves', resourcepacks: 'resourcepacks', shaders: 'shaderpacks', screenshots: 'screenshots' };
+
+/** Worlds, resource packs, shaders or screenshots of the open instance. */
+async function loadContent(kind) {
+  const i = getInst(state.detail.id);
+  const body = $('#tab-body');
+  if (!i || !body || !SUBDIR[kind]) return;
+  const list = await call('content:list', i.id, kind).catch(e => { toast(e.message, true); return []; });
+  if (state.view !== 'detail' || state.detail.tab !== kind || state.detail.id !== i.id) return;
+  const type = { resourcepacks: 'resourcepack', shaders: 'shader' }[kind];
+  const acts = o => `${kind === 'worlds' ? `<button class="btn sm" data-act="world-backup" data-name="${esc(o.name)}" title="Zip into the backups folder">Backup</button>` : ''}
+    <button class="btn sm" data-act="content-open" data-kind="${kind}" data-name="${esc(o.name)}">Open</button>
+    <button class="btn sm danger" data-act="content-del" data-kind="${kind}" data-name="${esc(o.name)}" title="Move to recycle bin">${svg('trash')}</button>`;
+  const size = o => (o.size == null ? '' : ` · ${(o.size / 1048576).toFixed(1)} MB`);
+  body.innerHTML = `
+    <div class="toolbar"><span class="muted small">${list.length} ${kind === 'resourcepacks' ? 'resource packs' : kind}</span><span class="grow"></span>
+      <button class="btn" data-act="folder" data-id="${esc(i.id)}" data-sub="${SUBDIR[kind]}">${svg('folder')} Folder</button>
+      ${type ? `<button class="btn primary" data-act="browse-type" data-id="${esc(i.id)}" data-type="${type}">${svg('mods')} Browse</button>` : ''}
+    </div>
+    ${kind === 'screenshots'
+      ? `<div class="shots">${list.map(o => `<figure>${o.image ? `<img src="${o.image}" alt="${esc(o.name)}" data-act="content-open" data-kind="screenshots" data-name="${esc(o.name)}">` : ''}
+          <figcaption><span>${esc(o.name)}</span>${acts(o)}</figcaption></figure>`).join('')}</div>${list.length ? '' : '<div class="empty small">No screenshots yet. Press F2 in the game.</div>'}`
+      : `<ul class="rows">${list.map(o => `<li class="row row-plain" style="grid-template-columns:44px 1fr auto">
+          <span class="tile${o.image ? ' pic' : ''}">${o.image ? `<img src="${o.image}" alt="">` : esc((o.name[0] || '?').toUpperCase())}</span>
+          <span style="min-width:0"><span class="name">${esc(o.name)}</span><span class="sub">changed ${ago(o.time)}${size(o)}</span></span>
+          <span class="acts">${acts(o)}</span></li>`).join('') || `<li class="empty small">Nothing in ${SUBDIR[kind]} yet.</li>`}</ul>`}`;
+}
+
+/** Servers saved in the game's own multiplayer list. */
+async function loadGameServers() {
+  const i = getInst(state.detail.id);
+  const body = $('#tab-body');
+  if (!i || !body) return;
+  const list = await call('content:servers', i.id).catch(() => []);
+  if (state.view !== 'detail' || state.detail.tab !== 'servers' || state.detail.id !== i.id) return;
+  body.innerHTML = `<ul class="rows" style="margin-top:18px">${list.map((s, n) => `<li class="row row-plain" style="grid-template-columns:1fr auto">
+      <span style="min-width:0"><span class="name">${esc(s.name)}</span><span class="sub">${esc(s.address)} · <span data-gs="${n}">asking…</span></span></span>
+      <span class="acts"><button class="btn sm" data-act="gs-home" data-address="${esc(s.address)}">Add to Home</button>
+        <button class="btn sm primary" data-act="gs-join" data-address="${esc(s.address)}" ${i.running || state.busy.has(i.id) ? 'disabled' : ''}>Join</button></span></li>`).join('')
+    || '<li class="empty small">No servers saved in this instance. Servers you add in the game show up here.</li>'}</ul>`;
+  list.forEach(async (s, n) => {
+    const r = await call('servers:ping', s.address).catch(() => ({ online: false }));
+    const el = document.querySelector(`[data-gs="${n}"]`);
+    if (el) el.textContent = r.online ? `${r.players}/${r.max} players · ${r.ms} ms` : 'offline or not reachable';
+  });
+}
+
+async function loadCrashes() {
+  const i = getInst(state.detail.id);
+  const list = i ? await call('content:list', i.id, 'crashes').catch(() => []) : [];
+  const el = $('#crashes');
+  if (!el) return;
+  el.innerHTML = list.slice(0, 20).map(o => `<li class="row row-plain" style="grid-template-columns:1fr auto">
+    <span style="min-width:0"><span class="name" style="font-size:13px">${esc(o.name)}</span><span class="sub">${ago(o.time)}</span></span>
+    <span class="acts"><button class="btn sm" data-act="log-load" data-name="${esc(o.name)}">View</button>
+      <button class="btn sm danger" data-act="content-del" data-kind="crashes" data-name="${esc(o.name)}" title="Move to recycle bin">${svg('trash')}</button></span></li>`).join('')
+    || '<li class="empty small">No crash reports. Good.</li>';
+}
 
 function activeAccount() {
   return state.accounts.accounts.find(a => a.id === state.accounts.active) || null;
@@ -459,13 +571,17 @@ function instRows() {
       <button class="btn primary" data-act="new" data-preset="all">${svg('plus')} qclient + qtiers</button>
       <button class="btn" data-act="new">${svg('plus')} Custom</button></li>`;
   }
-  return list.map(i => `
+  const row = i => `
     <li class="row row-fill" data-act="open" data-id="${esc(i.id)}">${tile(i)}
       <span><span class="name">${esc(i.name)}</span><span class="sub">${esc(instSub(i))} · ${ago(i.lastPlayed)} · ${playtime(i.playTime)}</span></span>
       <span class="acts">${CM.filter(m => i[m]).map(m => `<span class="chip acc">${m}</span>`).join('')}
         <button class="btn sm ${i.running ? '' : 'primary'}" data-act="${i.running ? 'kill' : 'play'}" data-id="${esc(i.id)}" ${state.busy.has(i.id) ? 'disabled' : ''}>${i.running ? 'Stop' : 'Play'}</button>
         <span class="arrow">↗</span></span>
-    </li>`).join('') || '<li class="empty small">No match.</li>';
+    </li>`;
+  // named groups first, instances without a group last; no headers while nothing is grouped
+  const groups = [...new Set(list.map(i => i.group || ''))].sort((a, b) => !a - !b || a.localeCompare(b));
+  return groups.map(g => (groups.length > 1 ? `<li class="grp">${esc(g || 'No group')}</li>` : '') + list.filter(i => (i.group || '') === g).map(row).join('')).join('')
+    || '<li class="empty small">No match.</li>';
 }
 
 function settingsTab(i) {
@@ -475,11 +591,13 @@ function settingsTab(i) {
       <label class="field"><span>Name</span><input type="text" data-iset="name" value="${esc(i.name)}"></label>
       <label class="field"><span>Minecraft version</span><input type="text" data-iset="mcVersion" value="${esc(i.mcVersion)}"></label>
     </div>
+    <label class="field"><span>Group</span><input type="text" data-iset="group" value="${esc(i.group || '')}" placeholder="none" maxlength="40" list="grp-list">
+      <datalist id="grp-list">${[...new Set(state.instances.map(x => x.group).filter(Boolean))].map(g => `<option value="${esc(g)}">`).join('')}</datalist></label>
     <label class="field"><span>Loader</span>
-      <div class="seg">${['vanilla', 'fabric'].map(l => `<button class="${i.loader === l ? 'on' : ''}" data-act="iloader" data-loader="${l}">${l[0].toUpperCase() + l.slice(1)}</button>`).join('')}</div></label>
-    ${i.loader === 'fabric' ? `
-    <label class="field"><span>Fabric loader</span><select data-iset="loaderVersion" id="loader-sel"><option value="">Latest stable</option></select></label>
-    ${CM.map(mod => `<div style="margin-top:18px"><label class="switch"><input type="checkbox" data-iset="${mod}" ${i[mod] ? 'checked' : ''} ${i[mod] || cmCovers(mod, i.mcVersion) ? '' : 'disabled'}><i></i>${mod} <span class="muted small">${cmCovers(mod, i.mcVersion) ? `(${esc(state.cm[mod]?.desc || '')})` : `(no build for ${esc(i.mcVersion)})`}</span></label></div>`).join('')}` : ''}
+      <div class="seg">${['vanilla', 'fabric', 'quilt', 'forge', 'neoforge'].map(l => `<button class="${i.loader === l ? 'on' : ''}" data-act="iloader" data-loader="${l}">${LOADER_NAME[l] || 'Vanilla'}</button>`).join('')}</div></label>
+    ${modded(i) ? `
+    <label class="field"><span>${LOADER_NAME[i.loader]} build</span><select data-iset="loaderVersion" id="loader-sel"><option value="">Latest stable</option></select></label>
+    ${i.loader !== 'fabric' ? '' : CM.map(mod => `<div style="margin-top:18px"><label class="switch"><input type="checkbox" data-iset="${mod}" ${i[mod] ? 'checked' : ''} ${i[mod] || cmCovers(mod, i.mcVersion) ? '' : 'disabled'}><i></i>${mod} <span class="muted small">${cmCovers(mod, i.mcVersion) ? `(${esc(state.cm[mod]?.desc || '')})` : `(no build for ${esc(i.mcVersion)})`}</span></label></div>`).join('')}` : ''}
     <div class="row2">
       <label class="field"><span>Min memory (MB)</span><input type="number" data-iset="memoryMin" value="${i.memoryMin ?? ''}" placeholder="${s.memoryMin}"></label>
       <label class="field"><span>Max memory (MB)</span><input type="number" data-iset="memoryMax" value="${i.memoryMax ?? ''}" placeholder="${s.memoryMax}"></label>
@@ -489,10 +607,13 @@ function settingsTab(i) {
     <label class="field"><span>Java</span>
       <div style="display:flex;gap:8px"><input type="text" data-iset="javaPath" value="${esc(i.javaPath ?? '')}" placeholder="Automatic"><button class="btn" data-act="pick-java">Browse</button></div></label>
     <label class="field"><span>Extra JVM arguments</span><input type="text" data-iset="jvmArgs" value="${esc(i.jvmArgs)}"></label>
+    <div id="cmcfg"></div>
     <h2 class="sec"><span>Danger zone</span></h2>
     <div style="display:flex;gap:10px;margin-top:14px">
       <button class="btn" data-act="dup" data-id="${esc(i.id)}">Duplicate</button>
       <button class="btn" data-act="export" data-id="${esc(i.id)}" title="Save as a Modrinth .mrpack file">Export .mrpack</button>
+      <button class="btn" data-act="icon" data-id="${esc(i.id)}">Change icon</button>
+      ${i.pack?.project ? `<button class="btn" data-act="pack-update" data-id="${esc(i.id)}">Check pack update</button>` : ''}
       <button class="btn danger" data-act="del" data-id="${esc(i.id)}">${svg('trash')} Move to recycle bin</button>
     </div>`;
 }
@@ -501,13 +622,17 @@ function logTab(i) {
   return `<p class="hint" style="margin-top:16px">The log opens in the panel at the bottom. ${state.logs.get(i.id)?.length || 0} lines so far.</p>
     <button class="btn" style="margin-top:12px" data-act="show-log" data-id="${esc(i.id)}">Show log</button>
     <button class="btn" style="margin-top:12px" data-act="folder" data-id="${esc(i.id)}" data-sub="logs">${svg('folder')} logs folder</button>
-    <button class="btn" style="margin-top:12px" data-act="folder" data-id="${esc(i.id)}" data-sub="crash-reports">${svg('folder')} crash-reports</button>`;
+    <button class="btn" style="margin-top:12px" data-act="folder" data-id="${esc(i.id)}" data-sub="crash-reports">${svg('folder')} crash-reports</button>
+    <button class="btn" style="margin-top:12px" data-act="log-load">Load latest.log</button>
+    <h2 class="sec"><span>Crash reports</span></h2>
+    <ul class="rows" id="crashes"><li class="empty small">Looking…</li></ul>`;
 }
 
 // ---------- after-render loaders ----------
 
 const AFTER = {
   async home() {
+    pingServers();
     const acc = activeAccount();
     if (!acc) return;
     const r = await lookupTiers(acc.name).catch(e => ({ error: e.message }));
@@ -526,7 +651,14 @@ const AFTER = {
     $('#tier-q')?.addEventListener('keydown', e => { if (e.key === 'Enter') ACTIONS['tier-search'](); });
     if (state.tierQuery) await showTiers(state.tierQuery);
   },
-  detail() { if (state.detail.tab === 'mods') loadMods(); if (state.detail.tab === 'settings') loadLoaders(); },
+  detail() {
+    const t = state.detail.tab;
+    if (t === 'mods') loadMods();
+    else if (t === 'settings') { loadLoaders(); loadModCfg(); }
+    else if (t === 'servers') loadGameServers();
+    else if (t === 'log') loadCrashes();
+    else loadContent(t);
+  },
   mods() { if (state.instances.length) searchMods(true); },
   packs() { searchPacks(true); },
   skins() { loadSkins(); },
@@ -554,9 +686,11 @@ async function loadMods() {
       <span class="grow"></span>
       <button class="btn" data-act="folder" data-id="${esc(i.id)}" data-sub="mods">${svg('folder')} Folder</button>
       <button class="btn" data-act="add-jar" data-id="${esc(i.id)}">${svg('plus')} Add .jar</button>
-      <button class="btn primary" data-act="browse-mods" data-id="${esc(i.id)}" ${i.loader !== 'fabric' ? 'disabled' : ''}>${svg('mods')} Browse mods</button>
+      <button class="btn" data-act="mod-updates" data-id="${esc(i.id)}" ${modded(i) ? '' : 'disabled'}>${svg('dl')} Check updates</button>
+      <button class="btn" data-act="perf" data-id="${esc(i.id)}" ${modded(i) ? '' : 'disabled'} title="Sodium, Lithium, FerriteCore, Entity Culling, ImmediatelyFast, Dynamic FPS">${svg('bars')} Performance mods</button>
+      <button class="btn primary" data-act="browse-mods" data-id="${esc(i.id)}" ${modded(i) ? '' : 'disabled'}>${svg('mods')} Browse mods</button>
     </div>
-    ${i.loader !== 'fabric' ? '<p class="hint">Vanilla instance: switch the loader to Fabric in Settings to use mods.</p>' : ''}
+    ${!modded(i) ? '<p class="hint">Vanilla instance: switch the loader to Fabric in Settings to use mods.</p>' : ''}
     <ul class="rows" id="imods">${mods.map(m => `
       <li class="row row-plain ${m.enabled ? '' : 'off'}" data-filter="${esc(`${m.title} ${m.file}`.toLowerCase())}">
         <span class="tile">${m.icon ? `<img src="${m.icon}" alt="">` : esc((m.title[0] || '?').toUpperCase())}</span>
@@ -572,7 +706,7 @@ async function loadLoaders() {
   const i = getInst(state.detail.id);
   const sel = $('#loader-sel');
   if (!i || !sel) return;
-  const list = await call('fabric:loaders', i.mcVersion).catch(() => []);
+  const list = await call('fabric:loaders', i.mcVersion, i.loader).catch(() => []);
   sel.innerHTML = '<option value="">Latest stable</option>' + list.slice(0, 40).map(l =>
     `<option value="${esc(l.version)}" ${l.version === i.loaderVersion ? 'selected' : ''}>${esc(l.version)}${l.stable ? '' : ' (beta)'}</option>`).join('');
 }
@@ -587,7 +721,7 @@ async function searchMods(reset) {
   const cf = mv.source === 'curseforge';
   if (needsKey(mv.source)) { $('#mod-rows').innerHTML = cfNoKey(); $('#mods-more').innerHTML = ''; return; }
   const [res, installed] = await Promise.all([
-    call(cf ? 'cf:search' : 'modrinth:search', { query: mv.query, mcVersion: inst.mcVersion, loader: inst.loader === 'fabric' ? 'fabric' : null, offset: mv.hits.length, type: mv.type }),
+    call(cf ? 'cf:search' : 'modrinth:search', { query: mv.query, mcVersion: inst.mcVersion, loader: modded(inst) ? (inst.loader === 'quilt' ? 'fabric' : inst.loader) : null, offset: mv.hits.length, type: mv.type }),
     call(cf ? 'cf:installed' : 'modrinth:installed', inst.id),
   ]).catch(e => { toast(e.message, true); return [null, []]; });
   if (seq !== searchSeq || state.view !== 'mods' || !res) return;
@@ -602,7 +736,7 @@ function renderModHits() {
   const el = $('#mod-rows');
   if (!el) return;
   const inst = getInst(mv.inst);
-  const canInstall = mv.type !== 'mod' || inst.loader === 'fabric';
+  const canInstall = mv.type !== 'mod' || modded(inst);
   el.innerHTML = mv.hits.map(h => `
     <li class="row row-plain">
       <span class="tile pic">${h.icon ? `<img src="${esc(h.icon)}" alt="" loading="lazy">` : esc(h.title[0])}</span>
@@ -671,7 +805,7 @@ async function searchPacks(reset) {
   const seq = ++packSeq;
   if (reset) { pv.hits = []; pv.total = 0; }
   if (needsKey(pv.source)) { el.innerHTML = cfNoKey(); $('#packs-more').innerHTML = ''; return; }
-  const res = await call(pv.source === 'curseforge' ? 'cf:search' : 'modrinth:search', { query: pv.query, loader: 'fabric', offset: pv.hits.length, type: 'modpack' })
+  const res = await call(pv.source === 'curseforge' ? 'cf:search' : 'modrinth:search', { query: pv.query, loader: null, offset: pv.hits.length, type: 'modpack' })
     .catch(e => { toast(e.message, true); return null; });
   if (seq !== packSeq || state.view !== 'packs') return;
   if (!res) { if (!pv.hits.length) el.innerHTML = '<li class="empty">Could not search.</li>'; return; }
@@ -914,7 +1048,8 @@ async function openNew(preset, mc) {
         <div class="verlist">${vs.slice(0, 300).map(v => `<button class="${v.id === m.mc ? 'on' : ''}" data-v="${esc(v.id)}"><span>${esc(v.id)}</span><span class="muted small">${v.type} · ${v.released.slice(0, 10)}</span></button>`).join('')}</div></label>
       <label class="field"><span>Loader</span><div class="seg">
         <button class="${m.loader === 'vanilla' ? 'on' : ''}" data-l="vanilla">Vanilla</button>
-        <button class="${m.loader === 'fabric' ? 'on' : ''}" data-l="fabric" ${fabricOk ? '' : 'disabled title="Fabric does not support this version"'}>Fabric</button></div></label>
+        <button class="${m.loader === 'fabric' ? 'on' : ''}" data-l="fabric" ${fabricOk ? '' : 'disabled title="Fabric does not support this version"'}>Fabric</button>
+        ${['quilt', 'forge', 'neoforge'].map(l => `<button class="${m.loader === l ? 'on' : ''}" data-l="${l}">${LOADER_NAME[l]}</button>`).join('')}</div></label>
       ${CM.map(mod => `<div style="margin-top:14px"><label class="switch"><input type="checkbox" data-cm="${mod}" ${m[mod] ? 'checked' : ''} ${ok[mod] && m.loader === 'fabric' ? '' : 'disabled'}><i></i>
         ${mod} <span class="muted small">${ok[mod] ? `(${esc(state.cm[mod]?.desc || '')})` : `(Fabric only · builds: ${esc((state.cm[mod]?.labels || []).join(', ') || 'none')})`}</span></label></div>`).join('')}
       <p class="hint">Turning one on also adds Fabric API and Mod Menu.</p>
@@ -958,7 +1093,7 @@ function msModal(code) {
 
 // ---------- actions ----------
 
-async function play(id) {
+async function play(id, server) {
   if (!state.accounts.accounts.length) {
     toast('Add an account first: offline or Microsoft.');
     return go('accounts');
@@ -968,7 +1103,7 @@ async function play(id) {
   refreshLogSelect();
   rerenderSoft();
   try {
-    await call('instances:launch', id);
+    await call('instances:launch', id, server);
   } catch (e) {
     toast(e.message, true);
     openConsole(true);
@@ -1068,28 +1203,89 @@ const ACTIONS = {
   'packs-app': async () => {
     const list = await attempt(() => call('packs:appList'));
     if (!list) return;
-    if (!list.length) return toast('No Modrinth App instances found on this computer.', true);
     const bg = document.createElement('div');
     bg.className = 'modal-bg';
-    bg.innerHTML = `<div class="modal" role="dialog" aria-label="Import from Modrinth App"><h3>Modrinth App instances</h3>
-      <p class="tag" style="margin-top:12px">Importing copies the instance with its mods, worlds and settings. The original stays in the Modrinth App.</p>
-      <ul class="rows" style="margin-top:14px">${list.map((p, n) => { const ok = p.loader === 'fabric' || p.loader === 'vanilla'; return `<li class="row row-plain" style="grid-template-columns:1fr auto">
-        <span style="min-width:0"><span class="name" style="font-size:13px">${esc(p.name)}</span><span class="sub">${esc(p.mcVersion)} · ${esc(p.loader)}</span></span>
-        <button class="btn sm" data-n="${n}" ${ok ? '' : 'disabled title="Fabric and vanilla only"'}>Import</button></li>`; }).join('')}</ul>
-      <div class="foot"><button class="btn primary" id="b-ok">Close</button></div></div>`;
+    bg.innerHTML = `<div class="modal" role="dialog" aria-label="Import from another launcher"><h3>Import from another launcher</h3>
+      <p class="tag" style="margin-top:12px">Importing copies the instance with its mods, worlds and settings. The original stays where it is.</p>
+      <ul class="rows" style="margin-top:14px">${list.map((p, n) => { const ok = p.loader === 'vanilla' || p.loader in LOADER_NAME; return `<li class="row row-plain" style="grid-template-columns:1fr auto">
+        <span style="min-width:0"><span class="name" style="font-size:13px">${esc(p.name)}</span><span class="sub">${esc(p.source)} · ${esc(p.mcVersion)} · ${esc(p.loader)}</span></span>
+        <button class="btn sm" data-n="${n}" ${ok ? '' : 'disabled title="qlauncher does not run this loader"'}>Import</button></li>`; }).join('')
+        || '<li class="empty small">No Modrinth App, Prism Launcher or CurseForge instances found in their usual folders.</li>'}</ul>
+      <div class="foot"><button class="btn" id="b-dir" title="A Prism Launcher, MultiMC or CurseForge instance folder">${svg('folder')} Choose folder</button><button class="btn primary" id="b-ok">Close</button></div></div>`;
     document.body.appendChild(bg);
     bg.addEventListener('click', e => {
       const b = e.target.closest('button');
       if (!b) return;
       bg.remove();
       const p = list[b.dataset.n];
-      if (p) installPack(() => call('packs:importApp', p.path), p.name);
+      if (p) installPack(() => call('packs:importApp', p.dir), p.name);
+      else if (b.id === 'b-dir') installPack(async () => (await call('packs:importFolder')) || undefined, null);
     });
+  },
+  'mod-updates': async (d, el) => {
+    el.disabled = true;
+    const list = await attempt(() => call('mods:updates', d.id));
+    el.disabled = false;
+    if (!list) return;
+    if (!list.length) return toast('All mods are up to date.');
+    if (!confirm(`Update ${list.length} mod${list.length === 1 ? '' : 's'}?\n\n${list.map(u => `${u.from}  ->  ${u.to}`).join('\n')}`)) return;
+    toast('Updating mods.');
+    const n = await attempt(() => call('mods:updateAll', d.id));
+    if (n !== undefined) toast(`Updated ${n} mod${n === 1 ? '' : 's'}.`);
+    await refresh();
+    loadMods();
+  },
+  'content-open': d => attempt(() => call('content:open', state.detail.id, d.kind, d.name)),
+  'content-del': async d => {
+    if (d.kind === 'worlds' && !confirm(`Move the world "${d.name}" to the recycle bin?`)) return;
+    await attempt(() => call('content:remove', state.detail.id, d.kind, d.name));
+    if (d.kind === 'crashes') loadCrashes(); else loadContent(d.kind);
+  },
+  'world-backup': async d => { const f = await attempt(() => call('content:backup', state.detail.id, d.name)); if (f) toast(`Backup saved: ${f}`); },
+  'browse-type': d => { state.modsView.inst = d.id; state.modsView.type = d.type; go('mods'); },
+  'gs-join': d => play(state.detail.id, d.address),
+  'gs-home': async d => {
+    if (!/^[A-Za-z0-9][A-Za-z0-9.-]*(:\d{1,5})?$/.test(d.address)) return toast('That address cannot be used from the launcher.', true);
+    if (!servers().includes(d.address)) await saveSetting('servers', [...servers(), d.address]);
+    toast('Added to Home.');
+  },
+  'log-load': async d => {
+    const id = state.detail.id;
+    const lines = await attempt(() => call('content:text', id, d.name || null));
+    if (!lines) return;
+    state.logs.set(id, lines);
+    state.logInst = id;
+    refreshLogSelect();
+    openConsole(true);
+  },
+  icon: async d => { if (await attempt(() => call('instances:setIcon', d.id))) { await refresh(); render(); } },
+  'pack-update': async d => {
+    const u = await attempt(() => call('packs:checkUpdate', d.id));
+    if (u === undefined) return;
+    if (!u) return toast('This pack is up to date.');
+    if (!confirm(`Install ${u.name} as a new instance?\n\nWorlds, screenshots, options and the server list are copied over. This instance stays as it is.`)) return;
+    installPack(() => call('packs:update', d.id), u.name);
   },
   export: async d => {
     const r = await attempt(() => call('packs:export', d.id));
     setStatus('Ready.');
     if (r) toast(`Exported to ${r.file}. ${r.hosted} file${r.hosted === 1 ? '' : 's'} from Modrinth, ${r.bundled} bundled.`);
+  },
+  'srv-add': async () => {
+    const a = $('#srv-addr').value.trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9.-]*(:\d{1,5})?$/.test(a)) return toast('That is not a server address. Use a name like play.example.com.', true);
+    if (!servers().includes(a)) await saveSetting('servers', [...servers(), a]);
+    render();
+  },
+  'srv-del': async d => { await saveSetting('servers', servers().filter((_a, n) => n !== Number(d.n))); render(); },
+  'srv-join': d => play(state.selected, servers()[d.n]),
+  perf: async (d, el) => {
+    el.disabled = true;
+    toast('Installing performance mods.');
+    const r = await attempt(() => call('modrinth:preset', d.id));
+    if (r) toast(r.installed.length ? `Installed ${r.installed.length} file${r.installed.length === 1 ? '' : 's'}.${r.skipped.length ? ` No build for this version: ${r.skipped.join(', ')}.` : ''}` : 'None of the performance mods has a build for this version.', !r.installed.length);
+    await refresh();
+    loadMods();
   },
   'packs-import': () => installPack(async () => (await call('packs:import')) || undefined, null),
   'skin-reload': () => loadSkins(),
@@ -1142,6 +1338,10 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.act === 'mod-toggle') return ACTIONS['mod-toggle'](t.dataset, t);
+  if (t.dataset.cfg) {
+    return attempt(() => call('modcfg:set', state.detail.id, t.dataset.mod, JSON.parse(t.dataset.cfg), t.checked))
+      .then(ok => { if (!ok) t.checked = !t.checked; });
+  }
   if (t.dataset.change === 'pick') {
     state.selected = t.value;
     localStorage.setItem('selected', t.value);
@@ -1206,7 +1406,8 @@ function lineClass(l) {
 }
 function drawLog() {
   const pre = $('#log');
-  const lines = state.logs.get(state.logInst) || [];
+  const q = $('#log-q').value.toLowerCase();
+  const lines = (state.logs.get(state.logInst) || []).filter(l => !q || l.toLowerCase().includes(q));
   pre.innerHTML = lines.map(l => { const c = lineClass(l); return c ? `<span class="${c}">${esc(l)}</span>` : esc(l); }).join('\n');
   pre.scrollTop = pre.scrollHeight;
 }
@@ -1217,6 +1418,16 @@ function refreshLogSelect() {
 }
 $('#log-inst').addEventListener('change', e => { state.logInst = e.target.value; drawLog(); });
 $('#log-toggle').addEventListener('click', () => openConsole());
+$('#log-q').addEventListener('input', drawLog);
+$('#log-up').addEventListener('click', async () => {
+  const lines = state.logs.get(state.logInst) || [];
+  if (!lines.length) return toast('The log is empty.', true);
+  if (!confirm('Upload this log to mclo.gs? Anyone with the link can read it. Logs contain your player name and folder paths.')) return;
+  const url = await attempt(() => call('content:upload', lines));
+  if (!url) return;
+  navigator.clipboard.writeText(url);
+  toast(`Link copied: ${url}`);
+});
 $('#log-clear').addEventListener('click', () => { state.logs.set(state.logInst, []); drawLog(); });
 $('#log-copy').addEventListener('click', () => { navigator.clipboard.writeText((state.logs.get(state.logInst) || []).join('\n')); toast('Log copied.'); });
 
@@ -1253,6 +1464,7 @@ window.q.on('state', async s => {
   }
 });
 window.q.on('ms-code', msModal);
+window.q.on('update', v => toast(`qlauncher ${v} is downloaded. It installs when you close the launcher.`));
 
 // ---------- clock & globe ----------
 

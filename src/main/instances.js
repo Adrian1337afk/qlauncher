@@ -12,7 +12,12 @@ const metaFile = id => path.join(paths.instances, id, 'instance.json');
 const gameDir = id => path.join(paths.instances, id, 'minecraft');
 
 function hydrate(id, data) {
-  return { ...data, id, gameDir: gameDir(id), modsDir: path.join(gameDir(id), 'mods') };
+  // a custom icon is a small PNG next to instance.json; pack icons are https links
+  let icon = data.icon || null;
+  if (!icon) {
+    try { icon = `data:image/png;base64,${fs.readFileSync(path.join(paths.instances, id, 'icon.png')).toString('base64')}`; } catch { /* no custom icon */ }
+  }
+  return { ...data, icon, id, gameDir: gameDir(id), modsDir: path.join(gameDir(id), 'mods') };
 }
 
 function get(id) {
@@ -43,7 +48,8 @@ async function create(opts) {
   const data = {
     name,
     mcVersion: opts.mcVersion,
-    loader: opts.loader === 'fabric' ? 'fabric' : 'vanilla',
+    loader: ['fabric', 'quilt', 'forge', 'neoforge'].includes(opts.loader) ? opts.loader : 'vanilla',
+    group: String(opts.group || '').slice(0, 40),
     loaderVersion: opts.loaderVersion || null,
     qclient: !!opts.qclient && opts.loader === 'fabric',
     qtiers: !!opts.qtiers && opts.loader === 'fabric',
@@ -66,7 +72,7 @@ async function create(opts) {
   return hydrate(id, data);
 }
 
-const EDITABLE = ['name', 'loaderVersion', 'qclient', 'qtiers', 'memoryMin', 'memoryMax', 'javaPath', 'jvmArgs', 'width', 'height', 'lastPlayed', 'playTime', 'modrinth', 'curseforge', 'mcVersion', 'loader'];
+const EDITABLE = ['name', 'loaderVersion', 'qclient', 'qtiers', 'memoryMin', 'memoryMax', 'javaPath', 'jvmArgs', 'width', 'height', 'lastPlayed', 'playTime', 'modrinth', 'curseforge', 'mcVersion', 'loader', 'group'];
 
 async function update(id, patch) {
   const data = readJson(metaFile(id), null);

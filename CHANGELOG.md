@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.4.0 (2026-11-15)
+
+### Added
+- **Servers on Home.** Save server addresses, see players and ping, and join with one click: the
+  selected instance starts straight into the server.
+- **Instance tabs.** Worlds (with zip backup), Resource packs, Shaders, Screenshots and Servers
+  (the game's own server list, with ping and Join).
+- **Mod updates.** Mods > Check updates lists newer files on Modrinth and CurseForge and installs them.
+- **Pack updates.** Instance settings > Check pack update installs the newest pack version as a
+  new instance and copies worlds, screenshots, options and the server list over.
+- **Performance mods.** One button installs Sodium, Lithium, FerriteCore, Entity Culling,
+  ImmediatelyFast and Dynamic FPS for the instance's version.
+- **Forge, NeoForge and Quilt.** Instances for all three, their mods from Modrinth and CurseForge,
+  and their modpacks. Forge and NeoForge are set up on the first start (about a minute).
+- **Import from Prism Launcher, MultiMC and the CurseForge app**, next to the Modrinth App. Found
+  in their usual folders, or pick an instance folder.
+- **Groups and icons.** Give an instance a group (the list is split by group) and a picture.
+- **qclient and qtiers options** in the instance settings: switch modules and options on or off
+  before you start the game.
+- **Log tools.** Filter the log, load `latest.log` or a crash report into it, and share it through mclo.gs.
+- **Discord Rich Presence.** Needs a Discord application ID in Settings.
+- **Auto-update.** The installed launcher updates itself from GitHub releases. The portable exe does not.
+
+### Notes
+- Forge 1.20.1 was started for real; NeoForge 1.21.1 and Forge 1.8.9 were installed but not started.
+- Not tested: Discord presence with a real application ID, the auto-update download, a full pack update.
+
 ## 0.3.2 (2026-11-15)
 
 ### Added

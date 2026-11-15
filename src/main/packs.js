@@ -1,5 +1,5 @@
 // Modpacks: Modrinth (.mrpack) and CurseForge (.zip with manifest.json).
-// A pack becomes a normal instance. Only Fabric and vanilla packs are supported.
+// A pack becomes a normal instance.
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
@@ -9,6 +9,8 @@ const net = require('./net');
 const instances = require('./instances');
 const curseforge = require('./curseforge');
 const mc = require('./minecraft');
+const { readJson } = require('./store');
+const forge = require('./forge');
 
 const MR = 'https://api.modrinth.com/v2';
 // download hosts the .mrpack format allows
@@ -42,15 +44,18 @@ function readJsonEntry(zip, name) {
 /** Deletes the half-made instance of a failed install. */
 const discard = id => fsp.rm(path.join(paths.instances, id), { recursive: true, force: true }).catch(() => {});
 
-const UNSUPPORTED = 'qlauncher runs Fabric and vanilla packs only.';
+const UNSUPPORTED = 'qlauncher runs vanilla, Fabric, Quilt, Forge and NeoForge.';
+const LOADERS = ['vanilla', 'fabric', 'quilt', 'forge', 'neoforge'];
+// how a .mrpack names each loader in its dependencies
+const DEP = { forge: 'forge', neoforge: 'neoforge', quilt: 'quilt-loader', fabric: 'fabric-loader' };
 
 // ---------- Modrinth ----------
 
 async function modrinthVersions(project) {
-  const list = await net.getJson(`${MR}/project/${encodeURIComponent(project)}/version?loaders=${encodeURIComponent('["fabric"]')}`);
+  const list = await net.getJson(`${MR}/project/${encodeURIComponent(project)}/version?loaders=${encodeURIComponent('["fabric","quilt","forge","neoforge"]')}`);
   return list.map(v => {
     const f = v.files.find(x => x.primary) || v.files[0];
-    return { id: v.id, name: `${v.version_number} · ${v.game_versions.slice(-1)[0] || ''}`, file: { url: f.url, filename: f.filename, sha1: f.hashes?.sha1, size: f.size } };
+    return { id: v.id, number: v.version_number, release: v.version_type === 'release', name: `${v.version_number} · ${v.game_versions.slice(-1)[0] || ''}`, file: { url: f.url, filename: f.filename, sha1: f.hashes?.sha1, size: f.size } };
   });
 }
 
@@ -59,8 +64,7 @@ async function installMrpack(zip, opts, progress) {
   if (!idx) throw new Error('Not a Modrinth pack: modrinth.index.json is missing.');
   if (idx.game !== 'minecraft') throw new Error('This pack is not for Minecraft.');
   const dep = idx.dependencies || {};
-  const other = ['forge', 'neoforge', 'quilt-loader'].find(k => dep[k]);
-  if (other) throw new Error(`This pack needs ${other.replace('-loader', '')}. ${UNSUPPORTED}`);
+  const loader = Object.keys(DEP).find(k => dep[DEP[k]]) || 'vanilla';
   if (!dep.minecraft) throw new Error('The pack does not say which Minecraft version it needs.');
 
   const files = (idx.files || []).filter(f => f.env?.client !== 'unsupported');
@@ -77,9 +81,9 @@ async function installMrpack(zip, opts, progress) {
   }
 
   const inst = await instances.create({
-    name: opts.name || idx.name, mcVersion: dep.minecraft, loader: dep['fabric-loader'] ? 'fabric' : 'vanilla',
-    loaderVersion: dep['fabric-loader'] || null, icon: opts.icon || null,
-    pack: { source: 'modrinth', name: idx.name, version: idx.versionId || null, project: opts.project || null },
+    name: opts.name || idx.name, mcVersion: dep.minecraft, loader,
+    loaderVersion: dep[DEP[loader]] || null, icon: opts.icon || null,
+    pack: { source: 'modrinth', name: idx.name, version: idx.versionId || null, project: opts.project || null, versionId: opts.versionId || null },
   });
   try {
     const tasks = files.map(f => async () => {
@@ -125,7 +129,7 @@ async function installCfPack(zip, opts, progress, key) {
   if (!man || man.manifestType !== 'minecraftModpack') throw new Error('Not a CurseForge pack: manifest.json is missing.');
   const loaderId = (man.minecraft.modLoaders || []).find(l => l.primary)?.id || man.minecraft.modLoaders?.[0]?.id || '';
   const [, loader, loaderVersion] = /^([a-z]+)-(.+)$/.exec(loaderId) || [];
-  if (loader && loader !== 'fabric') throw new Error(`This pack needs ${loader}. ${UNSUPPORTED}`);
+  if (loader && !LOADERS.includes(loader)) throw new Error(`This pack needs ${loader}. ${UNSUPPORTED}`);
 
   const wanted = (man.files || []).filter(f => f.required !== false);
   progress({ text: 'Asking CurseForge for the pack files' });
@@ -135,9 +139,9 @@ async function installCfPack(zip, opts, progress, key) {
   const missing = wanted.length - files.length;
 
   const inst = await instances.create({
-    name: opts.name || man.name, mcVersion: man.minecraft.version, loader: loader ? 'fabric' : 'vanilla',
+    name: opts.name || man.name, mcVersion: man.minecraft.version, loader: loader || 'vanilla',
     loaderVersion: loaderVersion || null, icon: opts.icon || null,
-    pack: { source: 'curseforge', name: man.name, version: man.version || null, project: opts.project || null },
+    pack: { source: 'curseforge', name: man.name, version: man.version || null, project: opts.project || null, versionId: opts.versionId || null },
   });
   const blocked = [];
   try {
@@ -195,8 +199,8 @@ async function exportMrpack(instId, dest, progress = () => {}) {
   const known = await modrinthFiles(local.map(f => f.sha1));
 
   let loaderVersion = inst.loaderVersion;
-  if (inst.loader === 'fabric' && !loaderVersion) {
-    const loaders = await mc.fabricLoaders(inst.mcVersion);
+  if (inst.loader !== 'vanilla' && !loaderVersion) {
+    const loaders = await mc.fabricLoaders(inst.mcVersion, inst.loader);
     loaderVersion = (loaders.find(l => l.stable) || loaders[0])?.version;
   }
   const zip = new AdmZip();
@@ -215,7 +219,7 @@ async function exportMrpack(instId, dest, progress = () => {}) {
   }
   const index = {
     formatVersion: 1, game: 'minecraft', versionId: '1.0.0', name: inst.name, files,
-    dependencies: { minecraft: inst.mcVersion, ...(inst.loader === 'fabric' ? { 'fabric-loader': loaderVersion } : {}) },
+    dependencies: { minecraft: inst.mcVersion, ...(inst.loader === 'vanilla' ? {} : { [DEP[inst.loader]]: forge.shortVersion(inst.loader, inst.mcVersion, loaderVersion) }) },
   };
   zip.addFile('modrinth.index.json', Buffer.from(JSON.stringify(index, null, 2)));
   progress({ text: 'Writing the pack' });
@@ -224,9 +228,11 @@ async function exportMrpack(instId, dest, progress = () => {}) {
   return { file: dest, hosted: files.length, bundled: local.length - files.length };
 }
 
-// ---------- Modrinth App instances ----------
+// ---------- instances of other launchers ----------
 
 const MR_APP = path.join(process.env.APPDATA || '', 'ModrinthApp');
+const PRISM = path.join(process.env.APPDATA || '', 'PrismLauncher', 'instances');
+const CF_APP = path.join(process.env.USERPROFILE || '', 'curseforge', 'minecraft', 'Instances');
 
 /** Instances of the Modrinth App on this computer. */
 function appInstances() {
@@ -237,23 +243,60 @@ function appInstances() {
     // shortcut: reads the app's current database layout only, add the old `profiles` table if users with old installs ask
     db = new (require('node:sqlite').DatabaseSync)(dbFile, { readOnly: true });
     return db.prepare(`select i.path, i.name, s.game_version mcVersion, s.loader, s.loader_version loaderVersion
-      from instances i join instance_content_sets s on s.id = i.applied_content_set_id order by i.name`).all().map(r => ({ ...r }));
+      from instances i join instance_content_sets s on s.id = i.applied_content_set_id order by i.name`).all()
+      .map(r => ({ source: 'Modrinth App', name: r.name, mcVersion: r.mcVersion, loader: r.loader, loaderVersion: r.loaderVersion, dir: inside(path.join(MR_APP, 'profiles'), r.path) }));
   } catch {
-    throw new Error('Could not read the Modrinth App data. Update the Modrinth App, or export the instance there and import the .mrpack file.');
+    return []; // unreadable or old database: the other launchers still list
   } finally {
     db?.close();
   }
 }
 
-/** Copies a Modrinth App instance (mods, worlds, settings) into a new qlauncher instance. */
-async function importApp(profile, progress = () => {}) {
-  const src = appInstances().find(p => p.path === profile);
-  if (!src) throw new Error('That Modrinth App instance no longer exists.');
-  if (src.loader !== 'fabric' && src.loader !== 'vanilla') throw new Error(`This instance needs ${src.loader}. ${UNSUPPORTED}`);
+/** Reads a Prism Launcher or MultiMC instance folder; null when it is not one. */
+function prismInstance(dir) {
+  const pack = readJson(path.join(dir, 'mmc-pack.json'), null);
+  if (!Array.isArray(pack?.components)) return null;
+  const ver = uid => pack.components.find(c => c.uid === uid)?.version || null;
+  const kinds = { 'net.fabricmc.fabric-loader': 'fabric', 'org.quiltmc.quilt-loader': 'quilt', 'net.minecraftforge': 'forge', 'net.neoforged': 'neoforge' };
+  const uid = Object.keys(kinds).find(ver);
+  const game = ['.minecraft', 'minecraft'].map(d => path.join(dir, d)).find(d => fs.existsSync(d));
+  if (!ver('net.minecraft') || !game) return null;
+  let cfg = '';
+  try { cfg = fs.readFileSync(path.join(dir, 'instance.cfg'), 'utf8'); } catch { /* the folder name is the name then */ }
+  return {
+    source: 'Prism / MultiMC', name: /^name=(.+)$/m.exec(cfg)?.[1].trim() || path.basename(dir), mcVersion: ver('net.minecraft'),
+    loader: uid ? kinds[uid] : 'vanilla', loaderVersion: uid ? ver(uid) : null, dir: game,
+  };
+}
+
+/** Reads a CurseForge app instance folder; null when it is not one. */
+function cfInstance(dir) {
+  const j = readJson(path.join(dir, 'minecraftinstance.json'), null);
+  if (typeof j?.gameVersion !== 'string') return null;
+  // the loader is named like "fabric-0.16.9-1.21.1" or "forge-47.2.0"
+  const [, loader, rest] = /^([a-z]+)-(.+)$/.exec(j.baseModLoader?.name || '') || [];
+  const loaderVersion = rest ? (rest.endsWith(`-${j.gameVersion}`) ? rest.slice(0, -j.gameVersion.length - 1) : rest) : null;
+  return { source: 'CurseForge app', name: String(j.name || path.basename(dir)), mcVersion: j.gameVersion, loader: loader || 'vanilla', loaderVersion, dir };
+}
+
+/** A Prism, MultiMC or CurseForge instance folder as an import source, or null. */
+const readInstanceDir = dir => prismInstance(dir) || cfInstance(dir);
+
+/** Instances of other launchers found in their usual folders. */
+function launcherInstances() {
+  const children = root => {
+    try { return fs.readdirSync(root, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => path.join(root, e.name)); } catch { return []; }
+  };
+  return [...appInstances(), ...children(PRISM).map(prismInstance), ...children(CF_APP).map(cfInstance)].filter(Boolean);
+}
+
+/** Copies another launcher's instance (mods, worlds, settings) into a new qlauncher instance. */
+async function importApp(src, progress = () => {}) {
+  if (!LOADERS.includes(src.loader)) throw new Error(`This instance needs ${src.loader}. ${UNSUPPORTED}`);
   const inst = await instances.create({ name: src.name, mcVersion: src.mcVersion, loader: src.loader, loaderVersion: src.loaderVersion });
   try {
     progress({ text: `Copying ${src.name}` });
-    await fsp.cp(inside(path.join(MR_APP, 'profiles'), src.path), inst.gameDir, { recursive: true });
+    await fsp.cp(src.dir, inst.gameDir, { recursive: true });
     // which Modrinth project each mod file belongs to, so the Mods page shows them as installed
     const sums = {};
     for (const e of await fsp.readdir(inst.modsDir, { withFileTypes: true })) {
@@ -270,6 +313,47 @@ async function importApp(profile, progress = () => {}) {
     progress({ text: '', done: true });
   }
   return { inst: instances.get(inst.id), blocked: [] };
+}
+
+/** Imports one of the instances `launcherInstances` lists; `dir` picks it. */
+function importListed(dir, progress) {
+  const src = launcherInstances().find(p => p.dir === dir);
+  if (!src) throw new Error('That instance no longer exists.');
+  return importApp(src, progress);
+}
+
+/** Imports an instance folder the user picked. */
+function importFolder(dir, progress) {
+  const src = readInstanceDir(dir);
+  if (!src) throw new Error('That folder is not a Prism Launcher, MultiMC or CurseForge instance.');
+  return importApp(src, progress);
+}
+
+// ---------- pack updates ----------
+
+/** The newest version of the pack an instance came from, or null when it is current or unknown. */
+async function packUpdate(instId, key) {
+  const pack = instances.get(instId).pack;
+  if (!pack?.project) return null;
+  const versions = pack.source === 'curseforge' ? await curseforgeVersions(key, pack.project) : await modrinthVersions(pack.project);
+  // betas are not offered as updates
+  const latest = versions.find(v => v.release !== false);
+  if (!latest) return null;
+  // instances made before the version id was stored only know the version number
+  const current = pack.versionId ? pack.versionId === latest.id : latest.number === pack.version;
+  return current ? null : { id: latest.id, name: latest.name };
+}
+
+/** Installs the newest pack version as a new instance and copies worlds, screenshots and settings over. */
+async function updatePack(instId, progress, key) {
+  const old = instances.get(instId);
+  const u = await packUpdate(instId, key);
+  if (!u) throw new Error('This pack is up to date.');
+  const r = await installRemote({ source: old.pack.source, project: old.pack.project, version: u.id, name: old.name, icon: old.pack.source && old.icon?.startsWith('https://') ? old.icon : null }, progress, key);
+  for (const name of ['saves', 'screenshots', 'options.txt', 'servers.dat']) {
+    await fsp.cp(path.join(old.gameDir, name), path.join(r.inst.gameDir, name), { recursive: true, force: true }).catch(() => {});
+  }
+  return r;
 }
 
 // ---------- entry points ----------
@@ -292,11 +376,11 @@ async function importFile(file, opts, progress, key) {
 async function installRemote({ source, project, version, name, icon }, progress, key) {
   const versions = source === 'curseforge' ? await curseforgeVersions(key, project) : await modrinthVersions(project);
   const v = versions.find(x => x.id === version) || versions[0];
-  if (!v) throw new Error('This pack has no Fabric version.');
+  if (!v) throw new Error('This pack has no version qlauncher can run.');
   progress({ text: `Downloading ${v.file.filename}` });
   const dest = path.join(paths.cache, 'packs', `${source}-${v.id}-${path.basename(v.file.filename)}`);
   await net.download(v.file.url, dest, { sha1: v.file.sha1, size: v.file.size });
-  return importFile(dest, { name, icon, project }, progress, key);
+  return importFile(dest, { name, icon, project, versionId: v.id }, progress, key);
 }
 
-module.exports = { modrinthVersions, curseforgeVersions, importFile, installRemote, exportMrpack, appInstances, importApp };
+module.exports = { modrinthVersions, curseforgeVersions, importFile, installRemote, exportMrpack, launcherInstances, readInstanceDir, importListed, importFolder, packUpdate, updatePack };

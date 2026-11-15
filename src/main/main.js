@@ -17,6 +17,10 @@ const tiers = require('./tiers');
 const skins = require('./skins');
 const curseforge = require('./curseforge');
 const packs = require('./packs');
+const servers = require('./servers');
+const discord = require('./discord');
+const modcfg = require('./modcfg');
+const content = require('./content');
 
 const DEFAULT_SETTINGS = {
   memoryMin: 512,
@@ -33,6 +37,8 @@ const DEFAULT_SETTINGS = {
   closeOnLaunch: false,
   showSnapshots: false,
   accent: '#c8ff3d',
+  servers: [], // favourite server addresses shown on Home
+  discordId: '',
 };
 const settings = () => ({ ...DEFAULT_SETTINGS, ...readJson(paths.settings, {}) });
 
@@ -72,10 +78,23 @@ function createWindow() {
   win.webContents.on('will-navigate', e => e.preventDefault());
 }
 
+/** Tells Discord what the user is doing. Silent when Discord or the application ID is missing. */
+function presence() {
+  try {
+    const [id] = running.keys();
+    const inst = id && instances.get(id);
+    discord.set(settings().discordId, inst
+      ? { details: `Playing Minecraft ${inst.mcVersion}`, state: inst.name, timestamps: { start: running.get(id).started } }
+      : { details: 'In the launcher' });
+  } catch { /* presence is decoration: never break a launch over it */ }
+}
+
 // ---------- launching ----------
 
-async function launch(id) {
+/** Starts the instance; with `server` ("host" or "host:port") the game joins it right away. */
+async function launch(id, server) {
   if (running.has(id)) throw new Error('This instance is already running.');
+  if (server) servers.check(server);
   const s = settings();
   let inst = instances.get(id);
   const log = line => send('log', { id, line });
@@ -92,11 +111,15 @@ async function launch(id) {
     progress({ text: `Finding Java ${major}` });
     const javaPath = await java.resolve(major, inst.javaPath, text => progress({ text }));
 
+    if (installed.version.forge) {
+      await require('./forge').ensure({ version: installed.version, vanillaJar: installed.vanillaJar, mcVersion: inst.mcVersion, javaPath }, progress, log);
+    }
+
     inst = instances.get(id);
-    const args = mc.buildArgs({ inst, account, installed, settings: s });
+    const args = mc.buildArgs({ inst, account, installed, settings: s, server });
     await fsp.mkdir(inst.gameDir, { recursive: true });
 
-    log(`[qlauncher] ${inst.name}: Minecraft ${inst.mcVersion}${inst.loader === 'fabric' ? ' + Fabric' : ''}${inst.qclient ? ' + qclient' : ''}${inst.qtiers ? ' + qtiers' : ''}`);
+    log(`[qlauncher] ${inst.name}: Minecraft ${inst.mcVersion}${inst.loader === 'vanilla' ? '' : ` + ${inst.loader}`}${inst.qclient ? ' + qclient' : ''}${inst.qtiers ? ' + qtiers' : ''}`);
     log(`[qlauncher] Java: ${javaPath}`);
     log(`[qlauncher] Account: ${account.name} (${account.type})`);
     progress({ text: 'Starting Minecraft', done: true });
@@ -106,6 +129,7 @@ async function launch(id) {
     running.set(id, { proc, started });
     await instances.update(id, { lastPlayed: started });
     send('state', { id, running: true });
+    presence();
 
     const pipe = stream => {
       let buf = '';
@@ -124,6 +148,7 @@ async function launch(id) {
     proc.on('error', e => log(`[qlauncher] failed to start Java: ${e.message}`));
     proc.on('exit', async code => {
       running.delete(id);
+      presence();
       const cur = instances.get(id);
       await instances.update(id, { playTime: (cur.playTime || 0) + (Date.now() - started) }).catch(() => {});
       log(`[qlauncher] Minecraft exited with code ${code}`);
@@ -140,6 +165,12 @@ async function launch(id) {
   }
 }
 
+/** Mods with a newer file, from Modrinth and (with an API key) CurseForge. */
+async function modUpdates(id) {
+  const key = settings().curseforgeKey;
+  return [...await modrinth.updates(id), ...(key ? await curseforge.updates(key, id) : [])];
+}
+
 // ---------- IPC ----------
 
 const handlers = {
@@ -148,6 +179,7 @@ const handlers = {
   'settings:set': async (_e, patch) => {
     const next = { ...settings(), ...patch };
     await writeJson(paths.settings, next);
+    presence();
     return next;
   },
 
@@ -156,7 +188,7 @@ const handlers = {
     return { latest: m.latest, versions: m.versions.map(v => ({ id: v.id, type: v.type, released: v.releaseTime })) };
   },
   'fabric:games': () => mc.fabricGames(),
-  'fabric:loaders': (_e, game) => mc.fabricLoaders(game),
+  'fabric:loaders': (_e, game, loader) => mc.fabricLoaders(game, ['quilt', 'forge', 'neoforge'].includes(loader) ? loader : 'fabric'),
 
   'instances:list': () => instances.list().map(i => ({ ...i, running: running.has(i.id) })),
   'instances:create': (_e, opts) => instances.create(opts),
@@ -170,7 +202,7 @@ const handlers = {
     const dir = path.join(instances.get(id).gameDir, sub);
     return fsp.mkdir(dir, { recursive: true }).then(() => shell.openPath(dir));
   },
-  'instances:launch': (_e, id) => launch(id),
+  'instances:launch': (_e, id, server) => launch(id, server),
   'instances:kill': (_e, id) => { running.get(id)?.proc.kill(); },
   'instances:mods': (_e, id) => instances.mods(id),
   'instances:toggleMod': (_e, id, file) => instances.toggleMod(id, file),
@@ -183,6 +215,14 @@ const handlers = {
   'modrinth:search': (_e, q) => modrinth.search(q),
   'modrinth:install': (_e, id, project, type) =>
     modrinth.install(id, project, type, line => send('log', { id, line: `[qlauncher] ${line}` })),
+  'modrinth:preset': (_e, id) => modrinth.installPreset(id, line => send('log', { id, line: `[qlauncher] ${line}` })),
+  'servers:ping': (_e, address) => servers.ping(address),
+  'modcfg:get': (_e, id, mod) => modcfg.get(id, mod),
+  'modcfg:set': async (_e, id, mod, keys, value) => {
+    if (running.has(id)) throw new Error('Close the game first: it saves its own settings when it exits.');
+    await modcfg.set(id, mod, keys, value);
+    return true;
+  },
   'modrinth:installed': (_e, id) => modrinth.installedIds(id),
 
   'cf:search': (_e, q) => curseforge.search(settings().curseforgeKey, q),
@@ -204,8 +244,40 @@ const handlers = {
     if (r.canceled) return null;
     return packs.exportMrpack(id, r.filePath, p => send('progress', { id: null, ...p }));
   },
-  'packs:appList': () => packs.appInstances(),
-  'packs:importApp': (_e, profile) => packs.importApp(profile, p => send('progress', { id: null, ...p })),
+  'packs:appList': () => packs.launcherInstances(),
+  'packs:importApp': (_e, dir) => packs.importListed(dir, p => send('progress', { id: null, ...p })),
+  'packs:importFolder': async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Pick an instance folder', properties: ['openDirectory'] });
+    return r.canceled ? null : packs.importFolder(r.filePaths[0], p => send('progress', { id: null, ...p }));
+  },
+  'packs:checkUpdate': (_e, id) => packs.packUpdate(id, settings().curseforgeKey),
+  'packs:update': (_e, id) => packs.updatePack(id, p => send('progress', { id: null, ...p }), settings().curseforgeKey),
+
+  'mods:updates': (_e, id) => modUpdates(id),
+  'mods:updateAll': async (_e, id) => {
+    if (running.has(id)) throw new Error('Close the game first.');
+    const list = await modUpdates(id);
+    const log = line => send('log', { id, line: `[qlauncher] ${line}` });
+    for (const u of list) {
+      if (u.source === 'curseforge') await curseforge.install(settings().curseforgeKey, id, u.project, 'mod', log);
+      else await modrinth.install(id, u.project, 'mod', log);
+    }
+    return list.length;
+  },
+
+  'content:list': (_e, id, kind) => content.list(id, kind),
+  'content:remove': (_e, id, kind, name) => content.remove(id, kind, name),
+  'content:open': (_e, id, kind, name) => content.open(id, kind, name),
+  'content:backup': (_e, id, name) => content.backupWorld(id, name),
+  'content:servers': (_e, id) => content.gameServers(id),
+  'content:text': (_e, id, crash) => content.text(id, crash),
+  'content:upload': (_e, lines) => content.upload(Array.isArray(lines) ? lines.map(String) : []),
+  'instances:setIcon': async (_e, id) => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Picture', extensions: ['png', 'jpg', 'jpeg'] }] });
+    if (r.canceled) return false;
+    await content.setIcon(id, r.filePaths[0]);
+    return true;
+  },
 
   'skins:profile': (_e, acc) => skins.profile(acc, settings().msClientId),
   'skins:library': () => skins.library(),
@@ -262,6 +334,14 @@ for (const [ch, fn] of Object.entries(handlers)) {
 app.whenReady().then(async () => {
   await fsp.mkdir(paths.instances, { recursive: true });
   createWindow();
+  presence();
+  // installed builds update themselves from GitHub releases; the portable exe cannot replace itself
+  if (app.isPackaged && !process.env.PORTABLE_EXECUTABLE_DIR) {
+    const { autoUpdater } = require('electron-updater');
+    autoUpdater.on('update-downloaded', i => send('update', i.version));
+    autoUpdater.on('error', () => {});
+    autoUpdater.checkForUpdates().catch(() => {});
+  }
 });
 
 app.on('window-all-closed', () => {

@@ -28,7 +28,8 @@ const folderFor = type => ({ mod: 'mods', resourcepack: 'resourcepacks', shader:
 /** Best version of `project` for the instance, or null. */
 async function bestVersion(project, inst, type = 'mod') {
   const qs = new URLSearchParams({ game_versions: JSON.stringify([inst.mcVersion]) });
-  if (type === 'mod') qs.set('loaders', JSON.stringify([inst.loader === 'fabric' ? 'fabric' : 'minecraft']));
+  // Quilt runs Fabric mods too
+  if (type === 'mod') qs.set('loaders', JSON.stringify({ fabric: ['fabric'], quilt: ['quilt', 'fabric'], forge: ['forge'], neoforge: ['neoforge'] }[inst.loader] || ['minecraft']));
   const versions = await net.getJson(`${API}/project/${encodeURIComponent(project)}/version?${qs}`);
   return versions.find(v => v.version_type === 'release') || versions[0] || null;
 }
@@ -70,9 +71,36 @@ async function install(instId, project, type = 'mod', log = () => {}, seen = new
   return out;
 }
 
+/** Mods installed from Modrinth that have a newer file: [{ source, project, from, to }]. */
+async function updates(instId) {
+  const inst = instances.get(instId);
+  const out = [];
+  // shortcut: "newer" means the best release has another file name; a hand-installed beta can show as an update
+  await net.pool(Object.entries(inst.modrinth || {}).map(([project, file]) => async () => {
+    const v = await bestVersion(project, inst).catch(() => null);
+    const to = v && path.basename(String((v.files.find(f => f.primary) || v.files[0]).filename));
+    // a disabled or deleted mod is left alone
+    if (to && to !== file && await net.exists(path.join(inst.modsDir, file))) out.push({ source: 'modrinth', project, from: file, to });
+  }), 8);
+  return out;
+}
+
+// client-side performance mods that are safe together
+const PERFORMANCE = ['sodium', 'lithium', 'ferrite-core', 'entityculling', 'immediatelyfast', 'dynamic-fps'];
+
+/** Installs the performance mods that exist for the instance's version. Returns { installed, skipped }. */
+async function installPreset(instId, log = () => {}) {
+  const installed = [];
+  const skipped = [];
+  for (const slug of PERFORMANCE) {
+    try { installed.push(...await install(instId, slug, 'mod', log)); } catch { skipped.push(slug); }
+  }
+  return { installed, skipped };
+}
+
 /** Project ids already installed through Modrinth for this instance. */
 function installedIds(instId) {
   return Object.keys(instances.get(instId).modrinth || {});
 }
 
-module.exports = { search, install, installedIds, bestVersion };
+module.exports = { search, install, installPreset, updates, installedIds, bestVersion };

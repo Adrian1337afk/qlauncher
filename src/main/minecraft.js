@@ -10,6 +10,9 @@ const { readJson, writeJson } = require('./store');
 
 const MANIFEST = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json';
 const FABRIC_META = 'https://meta.fabricmc.net/v2';
+// Quilt serves the same routes and the same profile format
+const QUILT_META = 'https://meta.quiltmc.org/v3';
+const metaOf = kind => (kind === 'quilt' ? QUILT_META : FABRIC_META);
 const RESOURCES = 'https://resources.download.minecraft.net';
 
 const OS_NAME = { win32: 'windows', darwin: 'osx', linux: 'linux' }[process.platform];
@@ -40,9 +43,12 @@ async function vanillaJson(id) {
   return json;
 }
 
-async function fabricLoaders(game) {
-  const list = await net.getJson(`${FABRIC_META}/versions/loader/${encodeURIComponent(game)}`);
-  return list.map(l => ({ version: l.loader.version, stable: l.loader.stable }));
+/** Loader builds for a game version, newest first. `kind` is 'fabric' or 'quilt'. */
+async function fabricLoaders(game, kind = 'fabric') {
+  if (kind === 'forge' || kind === 'neoforge') return require('./forge').versions(kind, game);
+  const list = await net.getJson(`${metaOf(kind)}/versions/loader/${encodeURIComponent(game)}`);
+  // Quilt has no stable flag: its pre-releases carry a suffix
+  return list.map(l => ({ version: l.loader.version, stable: l.loader.stable ?? !/-/.test(l.loader.version) }));
 }
 
 async function fabricGames() {
@@ -50,11 +56,11 @@ async function fabricGames() {
   return list.map(g => g.version);
 }
 
-async function fabricJson(game, loader) {
-  const id = `fabric-loader-${loader}-${game}`;
+async function fabricJson(game, loader, kind = 'fabric') {
+  const id = `${kind}-loader-${loader}-${game}`;
   const file = path.join(paths.versions, id, `${id}.json`);
   if (!fs.existsSync(file)) {
-    const json = await net.getJson(`${FABRIC_META}/versions/loader/${encodeURIComponent(game)}/${encodeURIComponent(loader)}/profile/json`);
+    const json = await net.getJson(`${metaOf(kind)}/versions/loader/${encodeURIComponent(game)}/${encodeURIComponent(loader)}/profile/json`);
     await writeJson(file, json);
   }
   return readJson(file, null);
@@ -63,14 +69,25 @@ async function fabricJson(game, loader) {
 /** Full version JSON for an instance, with Fabric merged on top of vanilla. */
 async function resolveVersion(inst) {
   const base = await vanillaJson(inst.mcVersion);
-  if (inst.loader !== 'fabric') return base;
+  if (inst.loader === 'forge' || inst.loader === 'neoforge') {
+    const forge = require('./forge');
+    let v = inst.loaderVersion;
+    if (!v) {
+      const list = await forge.versions(inst.loader, inst.mcVersion);
+      v = (list.find(l => l.stable) || list[0])?.version;
+      if (!v) throw new Error(`${inst.loader} has no build for Minecraft ${inst.mcVersion}.`);
+    }
+    const profile = await forge.versionJson(inst.loader, inst.mcVersion, v);
+    return { ...merge(base, profile), forge: profile.forge };
+  }
+  if (inst.loader !== 'fabric' && inst.loader !== 'quilt') return base;
   let loader = inst.loaderVersion;
   if (!loader) {
-    const loaders = await fabricLoaders(inst.mcVersion);
+    const loaders = await fabricLoaders(inst.mcVersion, inst.loader);
     loader = (loaders.find(l => l.stable) || loaders[0])?.version;
-    if (!loader) throw new Error(`Fabric does not support ${inst.mcVersion} yet.`);
+    if (!loader) throw new Error(`${inst.loader === 'quilt' ? 'Quilt' : 'Fabric'} does not support ${inst.mcVersion} yet.`);
   }
-  const fab = await fabricJson(inst.mcVersion, loader);
+  const fab = await fabricJson(inst.mcVersion, loader, inst.loader);
   return merge(base, fab);
 }
 
@@ -91,7 +108,7 @@ function merge(parent, child) {
           jvm: [...(parent.arguments.jvm || []), ...(child.arguments?.jvm || [])],
         }
       : undefined,
-    minecraftArguments: parent.minecraftArguments,
+    minecraftArguments: child.minecraftArguments || parent.minecraftArguments,
     clientJarId: parent.id,
   };
 }
@@ -132,6 +149,8 @@ function libraryJobs(version) {
     const art = lib.downloads?.artifact;
     if (art?.url) {
       jobs.push({ path: art.path || mavenPath(lib.name), url: art.url, sha1: art.sha1, size: art.size });
+    } else if (art?.path) {
+      jobs.push({ path: art.path, url: null }); // no download: the Forge installer step makes this file
     } else if (!lib.downloads && lib.url !== undefined) {
       const rel = mavenPath(lib.name);
       const base = lib.url || 'https://libraries.minecraft.net/';
@@ -153,7 +172,7 @@ function libraryJobs(version) {
 
 /** Downloads everything the instance needs. `progress({text, current, total})`. */
 async function install(inst, progress) {
-  progress({ text: `Resolving ${inst.mcVersion}${inst.loader === 'fabric' ? ' + Fabric' : ''}` });
+  progress({ text: `Resolving ${inst.mcVersion}${inst.loader === 'vanilla' ? '' : ` + ${inst.loader}`}` });
   const version = await resolveVersion(inst);
   const clientId = version.clientJarId || version.id;
 
@@ -163,7 +182,7 @@ async function install(inst, progress) {
   if (client) jobs.push(() => net.download(client.url, clientJar, { sha1: client.sha1, size: client.size }));
 
   const libs = libraryJobs(version);
-  for (const l of libs) {
+  for (const l of libs.filter(x => x.url)) {
     jobs.push(() => net.download(l.url, path.join(paths.libraries, l.path), { sha1: l.sha1, size: l.size }));
   }
 
@@ -216,7 +235,13 @@ async function install(inst, progress) {
     }
   }
 
-  return { version, clientJar, nativesDir, libs };
+  // Forge expects the game jar under its own version name, as the official launcher stores it
+  let gameJar = clientJar;
+  if (version.forge) {
+    gameJar = path.join(paths.versions, version.id, `${version.id}.jar`);
+    if (!fs.existsSync(gameJar)) await fsp.copyFile(clientJar, gameJar);
+  }
+  return { version, clientJar: gameJar, vanillaJar: clientJar, nativesDir, libs };
 }
 
 // ---------- launch arguments ----------
@@ -237,21 +262,22 @@ function collect(args, vars, features) {
 }
 
 /** Builds the java argument list for a prepared instance. */
-function buildArgs({ inst, account, installed, settings }) {
+function buildArgs({ inst, account, installed, settings, server }) {
   const { version, clientJar, nativesDir, libs } = installed;
   const sep = path.delimiter;
-  const cp = [...new Set(libs.filter(l => !l.natives).map(l => path.join(paths.libraries, l.path)))];
+  const cp = [...new Set(libs.filter(l => !l.natives && (l.url || fs.existsSync(path.join(paths.libraries, l.path)))).map(l => path.join(paths.libraries, l.path)))];
   cp.push(clientJar);
 
   const ai = version.assetIndex;
   const width = inst.width || settings.width;
   const height = inst.height || settings.height;
-  const features = { has_custom_resolution: !!(width && height) };
+  const features = { has_custom_resolution: !!(width && height), is_quick_play_multiplayer: !!server };
 
   const vars = {
     auth_player_name: account.name,
     version_name: version.id,
     game_directory: inst.gameDir,
+    quickPlayMultiplayer: server,
     assets_root: paths.assets,
     game_assets: path.join(paths.assets, 'virtual', ai.id),
     assets_index_name: ai.id,
@@ -284,6 +310,13 @@ function buildArgs({ inst, account, installed, settings }) {
     if (features.has_custom_resolution) game.push('--width', vars.resolution_width, '--height', vars.resolution_height);
   }
 
+  // versions before 1.20 have no quick play: they take --server and --port
+  // shortcut: no SRV lookup here, so old versions need the real host and port of servers that rely on SRV records
+  if (server && !game.includes('--quickPlayMultiplayer')) {
+    const [host, port = '25565'] = server.split(':');
+    game.push('--server', host, '--port', port);
+  }
+
   const logging = version.logging?.client;
   if (logging?.file) {
     jvm.push(logging.argument.replace('${path}', path.join(paths.assets, 'log_configs', logging.file.id)));
@@ -296,4 +329,4 @@ function buildArgs({ inst, account, installed, settings }) {
   return [...jvm, `-Xms${minMem}M`, `-Xmx${maxMem}M`, ...extra, version.mainClass, ...game];
 }
 
-module.exports = { manifest, vanillaJson, fabricLoaders, fabricGames, resolveVersion, install, buildArgs };
+module.exports = { mavenPath, manifest, vanillaJson, fabricLoaders, fabricGames, resolveVersion, install, buildArgs };

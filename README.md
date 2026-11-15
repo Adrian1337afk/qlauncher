@@ -6,7 +6,7 @@ and qtiers ready to play like NoRisk Client.
 ## Features
 
 - **Instances**: one folder per instance (`instances/<id>/minecraft`), any vanilla
-  version from Mojang's manifest, or Fabric (any loader build). Per-instance
+  version from Mojang's manifest, with Fabric, Quilt, Forge or NeoForge (any build). Per-instance
   memory, Java, JVM arguments and window size. Duplicate, open folders, move to
   the recycle bin.
 - **qclient and qtiers**: switch either on for a Fabric instance and qlauncher
@@ -24,8 +24,8 @@ and qtiers ready to play like NoRisk Client.
   with required dependencies installed automatically.
 - **Modpacks**: search Modrinth or CurseForge and install a pack as a new
   instance, import a Modrinth `.mrpack` or CurseForge `.zip` file, copy an
-  instance from the Modrinth App, or export an instance as `.mrpack`. Fabric
-  and vanilla packs only.
+  instance from the Modrinth App, Prism Launcher, MultiMC or the CurseForge app,
+  or export an instance as `.mrpack`.
 - **Skins and capes**: change the skin and cape of a Microsoft account, and
   keep a library of skins (PNG files, your current skin, or any player's skin).
 - **Java**: picks the major version each Minecraft version asks for, uses an

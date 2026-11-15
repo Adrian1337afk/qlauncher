@@ -8,7 +8,8 @@ const API = 'https://api.curseforge.com/v1';
 const GAME = 432; // Minecraft
 const CLASS = { mod: 6, modpack: 4471, resourcepack: 12, shader: 6552 };
 const FOLDER = { 6: 'mods', 12: 'resourcepacks', 6552: 'shaderpacks' };
-const FABRIC = 4;
+// CurseForge's numbers for mod loaders; Quilt runs Fabric mods
+const LOADER = { forge: 1, fabric: 4, quilt: 4, neoforge: 6 };
 
 function headers(key) {
   if (!key) throw new Error('CurseForge needs an API key. Add one in Settings.');
@@ -38,7 +39,7 @@ async function search(key, { query = '', mcVersion, loader, offset = 0, type = '
     sortField: query ? '1' : '2', sortOrder: 'desc', index: String(offset), pageSize: '20',
   });
   if (mcVersion) qs.set('gameVersion', mcVersion);
-  if (loader === 'fabric' && (type === 'mod' || type === 'modpack')) qs.set('modLoaderType', String(FABRIC));
+  if (LOADER[loader] && (type === 'mod' || type === 'modpack')) qs.set('modLoaderType', String(LOADER[loader]));
   const r = await get(key, `/mods/search?${qs}`);
   return {
     total: Math.min(r.pagination?.totalCount || 0, 10000),
@@ -52,11 +53,11 @@ async function search(key, { query = '', mcVersion, loader, offset = 0, type = '
 
 const sha1Of = f => f.hashes?.find(h => h.algo === 1)?.value;
 
-/** Files of a project, newest first, optionally limited to a game version and Fabric. */
-async function files(key, modId, { mcVersion, fabric } = {}) {
+/** Files of a project, newest first, optionally limited to a game version and a mod loader. */
+async function files(key, modId, { mcVersion, loader } = {}) {
   const qs = new URLSearchParams({ pageSize: '50' });
   if (mcVersion) qs.set('gameVersion', mcVersion);
-  if (fabric) qs.set('modLoaderType', String(FABRIC));
+  if (LOADER[loader]) qs.set('modLoaderType', String(LOADER[loader]));
   const r = await get(key, `/mods/${modId}/files?${qs}`);
   return r.data.sort((a, b) => new Date(b.fileDate) - new Date(a.fileDate));
 }
@@ -71,9 +72,9 @@ async function install(key, instId, modId, type = 'mod', log = () => {}, seen = 
   if (seen.has(modId)) return out;
   seen.add(modId);
   const inst = instances.get(instId);
-  const list = await files(key, modId, { mcVersion: inst.mcVersion, fabric: type === 'mod' });
+  const list = await files(key, modId, { mcVersion: inst.mcVersion, loader: type === 'mod' ? inst.loader : null });
   const file = list.find(f => f.releaseType === 1) || list[0];
-  if (!file) throw new Error(`No ${type === 'mod' ? 'Fabric ' : ''}file of this project for Minecraft ${inst.mcVersion}.`);
+  if (!file) throw new Error(`No ${type === 'mod' ? `${inst.loader} ` : ''}file of this project for Minecraft ${inst.mcVersion}.`);
 
   // the file name comes from the API: keep only its last part so it cannot leave the folder
   const fileName = path.basename(String(file.fileName));
@@ -101,6 +102,19 @@ async function install(key, instId, modId, type = 'mod', log = () => {}, seen = 
   return out;
 }
 
+/** Mods installed from CurseForge that have a newer file: [{ source, project, from, to }]. */
+async function updates(key, instId) {
+  const inst = instances.get(instId);
+  const out = [];
+  await net.pool(Object.entries(inst.curseforge || {}).map(([project, file]) => async () => {
+    const list = await files(key, project, { mcVersion: inst.mcVersion, loader: inst.loader }).catch(() => []);
+    const f = list.find(x => x.releaseType === 1) || list[0];
+    const to = f && path.basename(String(f.fileName));
+    if (to && to !== file && await net.exists(path.join(inst.modsDir, file))) out.push({ source: 'curseforge', project, from: file, to });
+  }), 4);
+  return out;
+}
+
 function installedIds(instId) {
   return Object.keys(instances.get(instId).curseforge || {});
 }
@@ -117,4 +131,4 @@ async function modsById(key, modIds) {
   return out;
 }
 
-module.exports = { search, files, install, installedIds, filesById, modsById, sha1Of, FOLDER };
+module.exports = { search, files, install, updates, installedIds, filesById, modsById, sha1Of, FOLDER };

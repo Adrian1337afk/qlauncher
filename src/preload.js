@@ -9,7 +9,7 @@ contextBridge.exposeInMainWorld('q', {
     return r.value;
   },
   on(channel, cb) {
-    if (!['log', 'progress', 'state', 'ms-code'].includes(channel)) return () => {};
+    if (!['log', 'progress', 'state', 'ms-code', 'update'].includes(channel)) return () => {};
     const fn = (_e, payload) => cb(payload);
     ipcRenderer.on(channel, fn);
     return () => ipcRenderer.removeListener(channel, fn);

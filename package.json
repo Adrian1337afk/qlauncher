@@ -1,7 +1,7 @@
 {
   "name": "qlauncher",
   "productName": "qlauncher",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Minecraft launcher: instances, mods, qclient and qtiers in one place.",
   "main": "src/main/main.js",
   "author": "qdran",
@@ -10,10 +10,15 @@
   "scripts": {
     "start": "electron .",
     "check": "node --check src/main/main.js && node --check src/main/minecraft.js",
-    "dist": "node scripts/bundle-clientmods.js && electron-builder --win nsis portable"
+    "dist": "node scripts/bundle-clientmods.js && electron-builder --win nsis portable --publish never"
   },
   "build": {
     "appId": "de.qdran.qlauncher",
+    "publish": {
+      "provider": "github",
+      "owner": "Adrian1337afk",
+      "repo": "qlauncher"
+    },
     "productName": "qlauncher",
     "copyright": "© 2026 qdran",
     "directories": {
@@ -53,6 +58,7 @@
   "dependencies": {
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@fontsource/syne": "^5.3.0",
-    "adm-zip": "^0.6.1"
+    "adm-zip": "^0.6.1",
+    "electron-updater": "^6.8.11"
   }
 }
