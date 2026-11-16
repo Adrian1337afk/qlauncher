@@ -291,6 +291,7 @@ const VIEWS = {
           <h1 class="page">${esc(i.name)}</h1>
           <div style="margin-top:10px;display:flex;gap:14px;align-items:center">${instChips(i)}<span class="muted small">${ago(i.lastPlayed)} · ${playtime(i.playTime)} played</span></div>
         </div>
+        ${i.lastServer ? `<button class="btn" data-act="gs-join" data-address="${esc(i.lastServer)}" title="Start the game and join the server you played on last" ${i.running || busy ? 'disabled' : ''}>${svg('play')} Rejoin ${esc(i.lastServer)}</button>` : ''}
         <button class="btn" data-act="folder" data-id="${esc(i.id)}">${svg('folder')} Folder</button>
         <button class="btn primary ${i.running ? 'stop' : ''}" data-act="${i.running ? 'kill' : 'play'}" data-id="${esc(i.id)}" ${busy ? 'disabled' : ''}>
           ${svg('play')} ${busy ? 'Preparing' : i.running ? 'Stop' : 'Play'}</button>
@@ -313,7 +314,7 @@ const VIEWS = {
         <select data-change="mods-inst" style="width:auto;min-width:220px">
           ${fab.map(i => `<option value="${esc(i.id)}" ${i.id === mv.inst ? 'selected' : ''}>${esc(i.name)} (${esc(i.mcVersion)} ${i.loader})</option>`).join('')}
         </select>
-        <div class="seg">${[['mod', 'Mods'], ['resourcepack', 'Resource packs'], ['shader', 'Shaders']].map(([t, l]) =>
+        <div class="seg">${[['mod', 'Mods'], ['resourcepack', 'Resource packs'], ['shader', 'Shaders'], ['datapack', 'Datapacks']].map(([t, l]) =>
           `<button class="${mv.type === t ? 'on' : ''}" data-act="mods-type" data-type="${t}">${l}</button>`).join('')}</div>
         ${srcSeg(mv.source, 'mods-source')}
         <input type="search" placeholder="Search ${mv.source === 'curseforge' ? 'CurseForge' : 'Modrinth'}" data-input="mods-q" value="${esc(mv.query)}">
@@ -354,8 +355,11 @@ const VIEWS = {
       <div class="toolbar">
         <input type="search" id="tier-q" placeholder="Player name or UUID" value="${esc(state.tierQuery)}" style="max-width:340px">
         <button class="btn primary" data-act="tier-search">Look up</button>
+        <button class="btn" data-act="watch-add" title="Add this player to the watchlist">Watch</button>
       </div>
-      <div id="tier-out">${state.tierQuery ? '' : '<div class="empty">Type a player name and press Enter.</div>'}</div>`;
+      <div id="tier-out">${state.tierQuery ? '' : '<div class="empty">Type a player name and press Enter.</div>'}</div>
+      <h2 class="sec"><span>Watchlist</span><span>${String((state.settings.watch || []).length).padStart(2, '0')}</span></h2>
+      <ul class="rows" id="watch-rows"></ul>`;
   },
 
   accounts() {
@@ -396,6 +400,7 @@ const VIEWS = {
       <label class="field"><span>Extra JVM arguments</span><input type="text" data-set="jvmArgs" value="${esc(s.jvmArgs)}" placeholder="-XX:+UseZGC"></label>
       <div style="display:flex;gap:28px;margin-top:18px">
         <label class="switch"><input type="checkbox" data-set="closeOnLaunch" ${s.closeOnLaunch ? 'checked' : ''}><i></i>Minimize when the game starts</label>
+        <label class="switch"><input type="checkbox" data-set="backupWorlds" ${s.backupWorlds ? 'checked' : ''}><i></i>Back up worlds before each start</label>
         <label class="switch"><input type="checkbox" data-set="showSnapshots" ${s.showSnapshots ? 'checked' : ''}><i></i>Show snapshots</label>
       </div>
 
@@ -463,6 +468,34 @@ async function loadModCfg() {
   }).join('');
 }
 
+/** Play time of the last 14 days as [{ day, ms }], oldest first. */
+function last14(i) {
+  return Array.from({ length: 14 }, (_x, n) => {
+    const day = new Date(Date.now() - (13 - n) * 86400000).toISOString().slice(0, 10);
+    return { day, ms: i.stats?.[day] || 0 };
+  });
+}
+
+/** Best tier of each watched player, and what changed since the last look. */
+async function loadWatch() {
+  const el = $('#watch-rows');
+  if (!el) return;
+  const names = state.settings.watch || [];
+  if (!names.length) { el.innerHTML = '<li class="empty small">Nobody on the list. Look a player up and press Watch.</li>'; return; }
+  el.innerHTML = names.map((n, k) => `<li class="row row-plain" style="grid-template-columns:1fr auto"><span><span class="name">${esc(n)}</span><span class="sub" data-watch="${k}">asking…</span></span>
+    <span class="acts"><button class="btn sm" data-act="tiers-of" data-name="${esc(n)}">Open</button><button class="btn sm danger" data-act="watch-del" data-n="${k}" title="Stop watching">${svg('trash')}</button></span></li>`).join('');
+  const seen = { ...(state.settings.watchSeen || {}) };
+  await Promise.all(names.map(async (n, k) => {
+    const r = await lookupTiers(n).catch(() => null);
+    const best = r && r.sources.filter(x => x.profile).flatMap(x => sortedModes(x.profile).slice(0, 1).map(([m, t]) => ({ x, m, t }))).sort((a, b) => tierScore(a.t) - tierScore(b.t))[0];
+    const now = !r ? null : best ? `${best.x.short} ${tierCode(best.t)} ${best.m}` : 'unranked';
+    const sub = document.querySelector(`[data-watch="${k}"]`);
+    if (sub) sub.textContent = now === null ? 'could not load' : seen[n] && seen[n] !== now ? `${now} (was ${seen[n]})` : now;
+    if (now !== null) seen[n] = now;
+  }));
+  if (JSON.stringify(seen) !== JSON.stringify(state.settings.watchSeen || {})) await saveSetting('watchSeen', seen);
+}
+
 const SUBDIR = { worlds: 'saves', resourcepacks: 'resourcepacks', shaders: 'shaderpacks', screenshots: 'screenshots' };
 
 /** Worlds, resource packs, shaders or screenshots of the open instance. */
@@ -473,7 +506,8 @@ async function loadContent(kind) {
   const list = await call('content:list', i.id, kind).catch(e => { toast(e.message, true); return []; });
   if (state.view !== 'detail' || state.detail.tab !== kind || state.detail.id !== i.id) return;
   const type = { resourcepacks: 'resourcepack', shaders: 'shader' }[kind];
-  const acts = o => `${kind === 'worlds' ? `<button class="btn sm" data-act="world-backup" data-name="${esc(o.name)}" title="Zip into the backups folder">Backup</button>` : ''}
+  const acts = o => `${kind === 'worlds' ? `<button class="btn sm" data-act="world-datapacks" data-name="${esc(o.name)}" title="Copy the datapacks downloaded for this instance into the world">Add datapacks</button><button class="btn sm" data-act="world-backup" data-name="${esc(o.name)}" title="Zip into the backups folder">Backup</button>` : ''}
+    ${'enabled' in o ? `<label class="switch" title="Use in the game"><input type="checkbox" data-toggle="${kind}" data-name="${esc(o.name)}" ${o.enabled ? 'checked' : ''}><i></i></label>` : ''}
     <button class="btn sm" data-act="content-open" data-kind="${kind}" data-name="${esc(o.name)}">Open</button>
     <button class="btn sm danger" data-act="content-del" data-kind="${kind}" data-name="${esc(o.name)}" title="Move to recycle bin">${svg('trash')}</button>`;
   const size = o => (o.size == null ? '' : ` · ${(o.size / 1048576).toFixed(1)} MB`);
@@ -483,12 +517,20 @@ async function loadContent(kind) {
       ${type ? `<button class="btn primary" data-act="browse-type" data-id="${esc(i.id)}" data-type="${type}">${svg('mods')} Browse</button>` : ''}
     </div>
     ${kind === 'screenshots'
-      ? `<div class="shots">${list.map(o => `<figure>${o.image ? `<img src="${o.image}" alt="${esc(o.name)}" data-act="content-open" data-kind="screenshots" data-name="${esc(o.name)}">` : ''}
+      ? `<div class="shots">${list.map(o => `<figure>${o.image ? `<img src="${o.image}" alt="${esc(o.name)}" data-act="shot-view" data-name="${esc(o.name)}">` : ''}
           <figcaption><span>${esc(o.name)}</span>${acts(o)}</figcaption></figure>`).join('')}</div>${list.length ? '' : '<div class="empty small">No screenshots yet. Press F2 in the game.</div>'}`
       : `<ul class="rows">${list.map(o => `<li class="row row-plain" style="grid-template-columns:44px 1fr auto">
           <span class="tile${o.image ? ' pic' : ''}">${o.image ? `<img src="${o.image}" alt="">` : esc((o.name[0] || '?').toUpperCase())}</span>
           <span style="min-width:0"><span class="name">${esc(o.name)}</span><span class="sub">changed ${ago(o.time)}${size(o)}</span></span>
           <span class="acts">${acts(o)}</span></li>`).join('') || `<li class="empty small">Nothing in ${SUBDIR[kind]} yet.</li>`}</ul>`}`;
+}
+
+/** Reads the game's server list, lets `change` edit it, writes it back and redraws the tab. */
+async function saveGameServers(change) {
+  const id = state.detail.id;
+  const list = await call('content:servers', id).catch(() => []);
+  change(list);
+  if (await attempt(() => call('content:saveServers', id, list).then(() => true))) loadGameServers();
 }
 
 /** Servers saved in the game's own multiplayer list. */
@@ -499,10 +541,14 @@ async function loadGameServers() {
   const list = await call('content:servers', i.id).catch(() => []);
   if (state.view !== 'detail' || state.detail.tab !== 'servers' || state.detail.id !== i.id) return;
   body.innerHTML = `<ul class="rows" style="margin-top:18px">${list.map((s, n) => `<li class="row row-plain" style="grid-template-columns:1fr auto">
-      <span style="min-width:0"><span class="name">${esc(s.name)}</span><span class="sub">${esc(s.address)} · <span data-gs="${n}">asking…</span></span></span>
+      <span style="min-width:0"><input type="text" data-gs-name="${n}" value="${esc(s.name)}" maxlength="80" aria-label="Server name" style="max-width:320px"><span class="sub">${esc(s.address)} · <span data-gs="${n}">asking…</span></span></span>
       <span class="acts"><button class="btn sm" data-act="gs-home" data-address="${esc(s.address)}">Add to Home</button>
-        <button class="btn sm primary" data-act="gs-join" data-address="${esc(s.address)}" ${i.running || state.busy.has(i.id) ? 'disabled' : ''}>Join</button></span></li>`).join('')
-    || '<li class="empty small">No servers saved in this instance. Servers you add in the game show up here.</li>'}</ul>`;
+        <button class="btn sm primary" data-act="gs-join" data-address="${esc(s.address)}" ${i.running || state.busy.has(i.id) ? 'disabled' : ''}>Join</button>
+        <button class="btn sm danger" data-act="gs-del" data-n="${n}" title="Remove from the game's list">${svg('trash')}</button></span></li>`).join('')
+    || '<li class="empty small">No servers saved in this instance yet.</li>'}</ul>
+    <div style="display:flex;gap:10px;margin-top:14px;max-width:640px">
+      <input type="text" id="gs-name" placeholder="Name" maxlength="80"><input type="text" id="gs-addr" placeholder="play.example.com" maxlength="260">
+      <button class="btn" data-act="gs-add">${svg('plus')} Add</button></div>`;
   list.forEach(async (s, n) => {
     const r = await call('servers:ping', s.address).catch(() => ({ online: false }));
     const el = document.querySelector(`[data-gs="${n}"]`);
@@ -607,6 +653,15 @@ function settingsTab(i) {
     <label class="field"><span>Java</span>
       <div style="display:flex;gap:8px"><input type="text" data-iset="javaPath" value="${esc(i.javaPath ?? '')}" placeholder="Automatic"><button class="btn" data-act="pick-java">Browse</button></div></label>
     <label class="field"><span>Extra JVM arguments</span><input type="text" data-iset="jvmArgs" value="${esc(i.jvmArgs)}"></label>
+    <h2 class="sec"><span>Play time, last 14 days</span><span>${playtime(last14(i).reduce((a, b) => a + b.ms, 0))}</span></h2>
+    <div class="chart" role="img" aria-label="Play time per day">${(() => { const d = last14(i); const max = Math.max(...d.map(x => x.ms), 1); return d.map(x => `<i class="${x.ms ? '' : 'zero'}" style="height:${Math.max(2, x.ms / max * 100)}%" title="${x.day}: ${playtime(x.ms)}"></i>`).join(''); })()}</div>
+    <h2 class="sec"><span>Setup</span></h2>
+    <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;align-items:center">
+      <select id="copy-from" aria-label="Copy settings from" style="width:auto;min-width:220px">${state.instances.filter(x => x.id !== i.id).map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('') || '<option value="">No other instance</option>'}</select>
+      <button class="btn" data-act="copy-settings" data-id="${esc(i.id)}" title="Options, key binds, server list, qclient and qtiers settings">Copy settings from it</button>
+      <button class="btn" data-act="pvp-setup" data-id="${esc(i.id)}" ${i.loader === 'fabric' ? '' : 'disabled title="Fabric instances only"'}>PvP setup</button>
+      <button class="btn" data-act="mod-check" data-id="${esc(i.id)}">Check mods for problems</button>
+    </div>
     <div id="cmcfg"></div>
     <h2 class="sec"><span>Danger zone</span></h2>
     <div style="display:flex;gap:10px;margin-top:14px">
@@ -649,6 +704,7 @@ const AFTER = {
   },
   async tiers() {
     $('#tier-q')?.addEventListener('keydown', e => { if (e.key === 'Enter') ACTIONS['tier-search'](); });
+    loadWatch();
     if (state.tierQuery) await showTiers(state.tierQuery);
   },
   detail() {
@@ -906,7 +962,66 @@ function drawSkin(c, img, slim) {
   if (!legacy) { part(20, 36, 8, 12, 4, 8); part(44, 36, w, 12, 4 - w, 8); part(52, 52, w, 12, 12, 8); part(4, 36, 4, 12, 4, 20); part(4, 52, 4, 12, 8, 20); }
 }
 
+/** Builds a turnable 3D model of a skin (and cape) out of textured boxes. */
+function skin3d(el) {
+  const img = new Image();
+  img.onload = () => {
+    const S = 6; // screen pixels per skin pixel
+    const tall = img.naturalHeight >= 64;
+    const arm = el.dataset.variant === 'slim' ? 3 : 4;
+    const model = document.createElement('div');
+    model.className = 'model';
+    const face = (box, w, h, u, v, transform, src = el.dataset.skin, sheet = [64, tall ? 64 : 32]) => {
+      const f = document.createElement('div');
+      f.className = 'face';
+      f.style.cssText = `width:${w * S}px;height:${h * S}px;left:${-w * S / 2}px;top:${-h * S / 2}px;transform:${transform};background-size:${sheet[0] * S}px ${sheet[1] * S}px;background-position:${-u * S}px ${-v * S}px`;
+      f.style.backgroundImage = `url("${src}")`;
+      box.appendChild(f);
+    };
+    // a box of w x h x d skin pixels whose texture starts at (u, v), centred at (x, y)
+    const box = (x, y, w, h, d, u, v, grow = 1) => {
+      const b = document.createElement('div');
+      b.className = 'box';
+      b.style.transform = `translate3d(${x * S}px, ${y * S}px, 0) scale3d(${grow}, ${grow}, ${grow})`;
+      face(b, w, h, u + d, v + d, `translateZ(${d * S / 2}px)`);
+      face(b, w, h, u + d + w + d, v + d, `rotateY(180deg) translateZ(${d * S / 2}px)`);
+      face(b, d, h, u, v + d, `rotateY(-90deg) translateZ(${w * S / 2}px)`);
+      face(b, d, h, u + d + w, v + d, `rotateY(90deg) translateZ(${w * S / 2}px)`);
+      face(b, w, d, u + d, v, `rotateX(90deg) translateZ(${h * S / 2}px)`);
+      face(b, w, d, u + d + w, v, `rotateX(-90deg) translateZ(${h * S / 2}px)`);
+      model.appendChild(b);
+    };
+    box(0, 4, 8, 8, 8, 0, 0);
+    if (tall) box(0, 4, 8, 8, 8, 32, 0, 1.12); // hat layer
+    box(0, 14, 8, 12, 4, 16, 16);
+    box(-4 - arm / 2, 14, arm, 12, 4, 40, 16);
+    box(4 + arm / 2, 14, arm, 12, 4, tall ? 32 : 40, tall ? 48 : 16);
+    box(-2, 26, 4, 12, 4, 0, 16);
+    box(2, 26, 4, 12, 4, tall ? 16 : 0, tall ? 48 : 16);
+    if (el.dataset.cape) {
+      const c = document.createElement('div');
+      c.className = 'box';
+      c.style.transform = `translate3d(0, ${16 * S}px, ${-3 * S}px) rotateX(-8deg)`;
+      face(c, 10, 16, 1, 1, 'rotateY(180deg)', el.dataset.cape, [64, 32]);
+      face(c, 10, 16, 12, 1, 'translateZ(1px)', el.dataset.cape, [64, 32]);
+      model.appendChild(c);
+    }
+    let angle = -28;
+    const turn = () => { model.style.transform = `rotateX(-8deg) rotateY(${angle}deg)`; };
+    turn();
+    el.replaceChildren(model);
+    el.onpointerdown = e => {
+      el.setPointerCapture(e.pointerId);
+      let last = e.clientX;
+      el.onpointermove = m => { angle += (m.clientX - last) * 0.9; last = m.clientX; turn(); };
+      el.onpointerup = () => { el.onpointermove = null; };
+    };
+  };
+  img.src = el.dataset.skin;
+}
+
 function paintSkins() {
+  document.querySelectorAll('.skin3d').forEach(skin3d);
   document.querySelectorAll('canvas[data-skin]').forEach(c => {
     const img = new Image();
     img.onload = () => drawSkin(c, img, c.dataset.variant === 'slim');
@@ -966,7 +1081,7 @@ function drawSkinsView() {
     const worn = p.capes.find(c => c.active);
     account = `
       <div class="skin-now">
-        ${p.skin ? `<canvas class="skin big" width="16" height="32" data-skin="${esc(p.skin.url)}" data-variant="${p.skin.variant}"></canvas>` : '<span class="skin big ph">default</span>'}
+        ${p.skin ? `<div class="skin3d" data-skin="${esc(p.skin.url)}" data-variant="${p.skin.variant}" data-cape="${esc(worn?.url || '')}" title="Drag to turn"></div>` : '<span class="skin big ph">default</span>'}
         <div>
           <div class="name" style="font-size:22px;font-weight:500">${esc(p.name)}</div>
           <div class="sub" style="margin-top:6px">${p.skin ? `${p.skin.variant === 'slim' ? 'Slim' : 'Classic'} model` : 'Default skin'} · ${worn ? `${esc(worn.name)} cape` : 'no cape'}</div>
@@ -1244,6 +1359,59 @@ const ACTIONS = {
   'world-backup': async d => { const f = await attempt(() => call('content:backup', state.detail.id, d.name)); if (f) toast(`Backup saved: ${f}`); },
   'browse-type': d => { state.modsView.inst = d.id; state.modsView.type = d.type; go('mods'); },
   'gs-join': d => play(state.detail.id, d.address),
+  'gs-del': d => saveGameServers(list => { list.splice(Number(d.n), 1); }),
+  'gs-add': () => {
+    const address = $('#gs-addr').value.trim();
+    if (!address || /\s/.test(address)) return toast('Type a server address without spaces.', true);
+    saveGameServers(list => { list.push({ name: $('#gs-name').value.trim() || address, address }); });
+  },
+  'world-datapacks': async d => {
+    const n = await attempt(() => call('content:datapacks', state.detail.id, d.name));
+    if (n !== undefined) toast(n ? `Copied ${n} datapack${n === 1 ? '' : 's'} into ${d.name}.` : 'No datapacks downloaded yet. Get some under Mods > Datapacks.', !n);
+  },
+  'shot-view': async d => {
+    const src = await attempt(() => call('content:image', state.detail.id, d.name));
+    if (!src) return;
+    const bg = document.createElement('div');
+    bg.className = 'modal-bg';
+    bg.innerHTML = `<div class="modal viewer" role="dialog" aria-label="Screenshot" style="width:min(1100px, calc(100vw - 32px))"><h3 style="font-size:18px">${esc(d.name)}</h3>
+      <img src="${src}" alt="${esc(d.name)}">
+      <div class="foot"><button class="btn" id="v-copy">Copy picture</button><button class="btn" id="v-show">${svg('folder')} Show in folder</button><button class="btn primary" id="v-ok">Close</button></div></div>`;
+    document.body.appendChild(bg);
+    bg.querySelector('#v-ok').addEventListener('click', () => bg.remove());
+    bg.querySelector('#v-copy').addEventListener('click', async () => { await attempt(() => call('content:copyImage', state.detail.id, d.name)); toast('Picture copied.'); });
+    bg.querySelector('#v-show').addEventListener('click', () => call('content:reveal', state.detail.id, 'screenshots', d.name));
+  },
+  'copy-settings': async d => {
+    const from = $('#copy-from').value;
+    if (!from) return toast('There is no other instance to copy from.', true);
+    if (!confirm(`Replace this instance's options, key binds, server list and client mod settings with those of "${getInst(from)?.name}"?`)) return;
+    const done = await attempt(() => call('content:copySettings', from, d.id));
+    if (done) toast(done.length ? `Copied ${done.join(', ')}.` : 'That instance has no settings yet. Start it once.', !done.length);
+  },
+  'pvp-setup': async (d, el) => {
+    el.disabled = true;
+    await saveInst({ qclient: true, qtiers: true });
+    toast('Installing performance mods.');
+    const r = await attempt(() => call('modrinth:preset', d.id));
+    if (r) toast(`PvP setup done: qclient, qtiers and ${r.installed.length} performance file${r.installed.length === 1 ? '' : 's'}.`);
+    await refresh();
+    render();
+  },
+  'mod-check': async d => {
+    const list = await attempt(() => call('instances:check', d.id));
+    if (!list) return;
+    if (!list.length) return toast('No problems found.');
+    alert(`${list.length} possible problem${list.length === 1 ? '' : 's'}:\n\n${list.join('\n')}`);
+  },
+  'watch-add': async () => {
+    const n = ($('#tier-q').value || '').trim();
+    if (!/^[A-Za-z0-9_]{1,16}$/.test(n)) return toast('Type a player name first.', true);
+    const cur = state.settings.watch || [];
+    if (!cur.some(x => x.toLowerCase() === n.toLowerCase())) await saveSetting('watch', [...cur, n]);
+    render();
+  },
+  'watch-del': async d => { await saveSetting('watch', (state.settings.watch || []).filter((_x, k) => k !== Number(d.n))); render(); },
   'gs-home': async d => {
     if (!/^[A-Za-z0-9][A-Za-z0-9.-]*(:\d{1,5})?$/.test(d.address)) return toast('That address cannot be used from the launcher.', true);
     if (!servers().includes(d.address)) await saveSetting('servers', [...servers(), d.address]);
@@ -1263,7 +1431,7 @@ const ACTIONS = {
     const u = await attempt(() => call('packs:checkUpdate', d.id));
     if (u === undefined) return;
     if (!u) return toast('This pack is up to date.');
-    if (!confirm(`Install ${u.name} as a new instance?\n\nWorlds, screenshots, options and the server list are copied over. This instance stays as it is.`)) return;
+    if (!confirm(`Update this pack to ${u.name}?\n\nWorlds, screenshots, options, the server list and mods you added are kept. The old files go to the recycle bin.`)) return;
     installPack(() => call('packs:update', d.id), u.name);
   },
   export: async d => {
@@ -1338,6 +1506,10 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.act === 'mod-toggle') return ACTIONS['mod-toggle'](t.dataset, t);
+  if (t.dataset.toggle) {
+    return attempt(() => call('content:toggle', state.detail.id, t.dataset.toggle, t.dataset.name).then(() => true)).then(ok => { if (ok) loadContent(t.dataset.toggle); else t.checked = !t.checked; });
+  }
+  if (t.dataset.gsName !== undefined) return saveGameServers(list => { list[t.dataset.gsName].name = t.value.trim() || list[t.dataset.gsName].address; });
   if (t.dataset.cfg) {
     return attempt(() => call('modcfg:set', state.detail.id, t.dataset.mod, JSON.parse(t.dataset.cfg), t.checked))
       .then(ok => { if (!ok) t.checked = !t.checked; });
@@ -1522,5 +1694,13 @@ setInterval(tick, 1000);
   await refresh();
   if (!state.accounts.accounts.length) state.view = 'home';
   render();
+  call('app:update').then(u => {
+    if (!u) return;
+    const t = document.createElement('div');
+    t.className = 'toast';
+    t.innerHTML = `qlauncher ${esc(u.version)} is out. <button class="btn sm primary" data-act="link" data-url="${esc(u.url)}">Download</button><button class="btn sm" id="u-x">Later</button>`;
+    $('#toasts').appendChild(t);
+    t.querySelector('#u-x').addEventListener('click', () => t.remove());
+  }).catch(() => {});
   refreshLogSelect();
 })();

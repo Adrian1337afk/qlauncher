@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.5.0 (2026-11-16)
+
+### Added
+- **3D skin.** The Skins page shows your skin and cape as a model you can turn.
+- **Screenshot viewer.** Click a screenshot for the full picture; copy it or show it in its folder.
+- **Rejoin.** An instance remembers the last server you joined and offers a Rejoin button.
+- **Play time chart.** Instance settings show play time per day for the last 14 days.
+- **Resource pack and shader switches.** Turn packs on or off from the launcher (shaders through Iris).
+- **Edit the game's server list.** Add, rename and remove servers in the instance's Servers tab.
+- **Tiers watchlist.** Watch players on the Tiers page and see when their best tier changes.
+- **PvP setup.** One button turns on qclient and qtiers and installs the performance mods.
+- **Copy settings** (options, key binds, server list, qclient and qtiers settings) from another instance.
+- **World backup before each start** (Settings, off by default). Keeps the newest 5 per world; worlds over 300 MB are skipped.
+- **Crash helper.** After a crash the log names the mod the crash report points at.
+- **Mod check.** Before each start, and on request, qlauncher warns about duplicate mods, mods for
+  another loader and missing dependencies.
+- **Datapacks** from Modrinth (Mods > Datapacks), copied into a world from the Worlds tab.
+- **Forge mod names, versions and icons** in the Mods tab.
+- **Update notice in the portable exe.**
+
+### Changed
+- **Pack updates happen in place.** Worlds, screenshots, options, the server list, the instance settings
+  and mods you added are kept; the old files go to the recycle bin. Added mods are only carried over
+  for Modrinth packs installed with this version or later.
+
+### Notes
+- Not tested: a full pack update, the portable update notice, world backup and crash helper during a real game.
+
 ## 0.4.1 (2026-11-15)
 
 ### Security

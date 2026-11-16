@@ -83,7 +83,9 @@ async function installMrpack(zip, opts, progress) {
   const inst = await instances.create({
     name: opts.name || idx.name, mcVersion: dep.minecraft, loader,
     loaderVersion: dep[DEP[loader]] || null, icon: opts.icon || null,
-    pack: { source: 'modrinth', name: idx.name, version: idx.versionId || null, project: opts.project || null, versionId: opts.versionId || null },
+    pack: { source: 'modrinth', name: idx.name, version: idx.versionId || null, project: opts.project || null, versionId: opts.versionId || null,
+      // the pack's own mod files, so a later update can tell them from mods the user added
+      files: files.filter(f => f.path.startsWith('mods/')).map(f => path.basename(f.path)) },
   });
   try {
     const tasks = files.map(f => async () => {
@@ -344,7 +346,10 @@ async function packUpdate(instId, key) {
   return current ? null : { id: latest.id, name: latest.name };
 }
 
-/** Installs the newest pack version as a new instance and copies worlds, screenshots and settings over. */
+/**
+ * Updates a pack: installs the newest version, carries over worlds, screenshots, options, the server list,
+ * the instance settings and the mods the user added, then moves the old instance to the recycle bin.
+ */
 async function updatePack(instId, progress, key) {
   const old = instances.get(instId);
   const u = await packUpdate(instId, key);
@@ -353,7 +358,18 @@ async function updatePack(instId, progress, key) {
   for (const name of ['saves', 'screenshots', 'options.txt', 'servers.dat']) {
     await fsp.cp(path.join(old.gameDir, name), path.join(r.inst.gameDir, name), { recursive: true, force: true }).catch(() => {});
   }
-  return r;
+  // shortcut: only packs installed from 0.4.2 on (and from Modrinth) list their files; for others added mods are not carried over
+  if (Array.isArray(old.pack.files)) {
+    const added = Object.fromEntries(Object.entries(old.modrinth || {}).filter(([, f]) => !old.pack.files.includes(f)));
+    for (const e of await fsp.readdir(old.modsDir).catch(() => [])) {
+      if (!old.pack.files.includes(e.replace(/\.disabled$/, ''))) await fsp.copyFile(path.join(old.modsDir, e), path.join(r.inst.modsDir, e)).catch(() => {});
+    }
+    await instances.update(r.inst.id, { modrinth: { ...instances.get(r.inst.id).modrinth, ...added } });
+  }
+  const keep = ['memoryMin', 'memoryMax', 'javaPath', 'jvmArgs', 'width', 'height', 'group', 'playTime', 'lastPlayed', 'qclient', 'qtiers', 'stats', 'lastServer'];
+  await instances.update(r.inst.id, Object.fromEntries(keep.map(k => [k, old[k]])));
+  await instances.remove(old.id);
+  return { ...r, inst: instances.get(r.inst.id) };
 }
 
 // ---------- entry points ----------

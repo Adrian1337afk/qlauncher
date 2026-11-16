@@ -3,7 +3,7 @@
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
-const { shell, nativeImage } = require('electron');
+const { shell, nativeImage, clipboard } = require('electron');
 const AdmZip = require('adm-zip');
 const paths = require('./paths');
 const net = require('./net');
@@ -38,6 +38,8 @@ async function list(instId, kind) {
     if (st) out.push({ name: e.name, time: st.mtimeMs, size: e.isDirectory() ? null : st.size, image: null });
   }
   out.sort((a, b) => b.time - a.time);
+  if (kind === 'resourcepacks') { const on = await activePacks(instId); for (const o of out) o.enabled = on.includes(`file/${o.name}`); }
+  if (kind === 'shaders') { const cur = await activeShader(instId); for (const o of out) o.enabled = cur === o.name; }
   for (const [n, o] of out.entries()) {
     if (kind === 'worlds') o.image = await fsp.readFile(path.join(dir, o.name, 'icon.png')).then(png, () => null);
     // thumbnails only for the newest ones: a full-size screenshot is megabytes
@@ -53,10 +55,112 @@ async function list(instId, kind) {
 const remove = (instId, kind, name) => shell.trashItem(entry(instId, kind, name));
 const open = (instId, kind, name) => shell.openPath(entry(instId, kind, name));
 
+// ---------- resource packs and shaders on/off ----------
+
+const optionsFile = instId => path.join(instances.get(instId).gameDir, 'options.txt');
+const irisFile = instId => path.join(instances.get(instId).gameDir, 'config', 'iris.properties');
+const readText = file => fsp.readFile(file, 'utf8').catch(() => '');
+
+/** Resource packs the game has switched on, in its own order (from options.txt). */
+async function activePacks(instId) {
+  try { return JSON.parse(/^resourcePacks:(\[.*\])\s*$/m.exec(await readText(optionsFile(instId)))[1]); } catch { return []; }
+}
+
+/** The shader pack Iris will load, or null. */
+async function activeShader(instId) {
+  const t = await readText(irisFile(instId));
+  return /^enableShaders=false/m.test(t) ? null : /^shaderPack=(.+)$/m.exec(t)?.[1].trim() || null;
+}
+
+const setLine = (text, key, sep, value) => {
+  const line = `${key}${sep}${value}`;
+  const re = new RegExp(`^${key}${sep}.*$`, 'm');
+  return re.test(text) ? text.replace(re, () => line) : `${text}${text && !text.endsWith('\n') ? '\n' : ''}${line}\n`;
+};
+
+/** Switches a resource pack or shader pack on or off the way the game itself would. */
+async function toggle(instId, kind, name) {
+  const file = path.basename(entry(instId, kind, name));
+  if (kind === 'resourcepacks') {
+    const on = await activePacks(instId);
+    const id = `file/${file}`;
+    // the last pack in the list is drawn on top, like a pack moved to the top in the game
+    const next = on.includes(id) ? on.filter(x => x !== id) : [...(on.length ? on : ['vanilla']), id];
+    await fsp.writeFile(optionsFile(instId), setLine(await readText(optionsFile(instId)), 'resourcePacks', ':', JSON.stringify(next)));
+  } else if (kind === 'shaders') {
+    const off = await activeShader(instId) === file;
+    let t = setLine(await readText(irisFile(instId)), 'enableShaders', '=', off ? 'false' : 'true');
+    if (!off) t = setLine(t, 'shaderPack', '=', file);
+    await fsp.mkdir(path.dirname(irisFile(instId)), { recursive: true });
+    await fsp.writeFile(irisFile(instId), t);
+  } else throw new Error('Only resource packs and shaders can be switched.');
+}
+
+// ---------- screenshots ----------
+
+/** A screenshot in full size, for the viewer. */
+async function image(instId, name) {
+  const buf = await fsp.readFile(entry(instId, 'screenshots', name));
+  if (buf.length > 30 << 20) throw new Error('That picture is too large to show here.');
+  return png(buf);
+}
+const copyImage = (instId, name) => clipboard.writeImage(nativeImage.createFromPath(entry(instId, 'screenshots', name)));
+const reveal = (instId, kind, name) => shell.showItemInFolder(entry(instId, kind, name));
+
+// ---------- settings and datapacks ----------
+
+const SETTINGS_FILES = ['options.txt', 'optionsof.txt', 'servers.dat', 'config/qclient.json', 'config/qtiers.json'];
+
+/** Copies options, key binds, the server list and client mod settings from one instance to another. Returns what was copied. */
+async function copySettings(fromId, toId) {
+  const from = instances.get(fromId).gameDir;
+  const to = instances.get(toId).gameDir;
+  const done = [];
+  for (const rel of SETTINGS_FILES) {
+    if (!await net.exists(path.join(from, rel))) continue;
+    await fsp.mkdir(path.dirname(path.join(to, rel)), { recursive: true });
+    await fsp.copyFile(path.join(from, rel), path.join(to, rel));
+    done.push(rel);
+  }
+  return done;
+}
+
+/** Copies the datapacks downloaded for the instance into one world. Returns how many. */
+async function addDatapacks(instId, world) {
+  const src = path.join(instances.get(instId).gameDir, 'datapacks');
+  const names = await fsp.readdir(src).catch(() => []);
+  const dest = path.join(entry(instId, 'worlds', world), 'datapacks');
+  await fsp.mkdir(dest, { recursive: true });
+  for (const n of names) await fsp.cp(path.join(src, n), path.join(dest, n), { recursive: true });
+  return names.length;
+}
+
+// ---------- world backups ----------
+
+async function dirSize(dir) {
+  let n = 0;
+  for (const e of await fsp.readdir(dir, { withFileTypes: true, recursive: true }).catch(() => [])) {
+    if (e.isFile()) n += (await fsp.stat(path.join(e.parentPath || e.path, e.name)).catch(() => ({ size: 0 }))).size;
+  }
+  return n;
+}
+
+/** Backs up every world before a launch and keeps the newest `keep` zips of each. */
+async function backupAll(instId, log, keep = 5) {
+  const dir = path.join(instances.get(instId).gameDir, 'backups');
+  for (const w of await list(instId, 'worlds')) {
+    // shortcut: the zip is built in memory, so big worlds are skipped; stream the zip if users want those too
+    if (await dirSize(entry(instId, 'worlds', w.name)) > 300 << 20) { log(`[qlauncher] ${w.name} is larger than 300 MB: not backed up automatically.`); continue; }
+    await backupWorld(instId, w.name);
+    const old = (await fsp.readdir(dir)).filter(f => f.startsWith(`${w.name}-`) && f.endsWith('.zip')).sort().reverse().slice(keep);
+    for (const f of old) await fsp.rm(path.join(dir, f), { force: true });
+  }
+}
+
 /** Zips a world into the instance's backups folder. Returns the zip path. */
 async function backupWorld(instId, name) {
   const src = entry(instId, 'worlds', name);
-  const stamp = new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-');
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-');
   const dest = path.join(instances.get(instId).gameDir, 'backups', `${path.basename(src)}-${stamp}.zip`);
   const zip = new AdmZip();
   zip.addLocalFolder(src, path.basename(src));
@@ -107,7 +211,44 @@ async function gameServers(instId) {
   } catch { return []; }
 }
 
+/** Writes the game's server list. Icons and other fields of servers that stay are kept. */
+async function saveGameServers(instId, list) {
+  const file = path.join(instances.get(instId).gameDir, 'servers.dat');
+  let old = [];
+  try { old = nbt(await fsp.readFile(file)).servers || []; } catch { /* no list yet */ }
+  const str = t => { const b = Buffer.from(String(t), 'utf8').subarray(0, 60000); const n = Buffer.alloc(2); n.writeUInt16BE(b.length); return Buffer.concat([n, b]); };
+  const tag = (type, name, value) => Buffer.concat([Buffer.from([type]), str(name), value]);
+  const items = list.slice(0, 200).map(s => {
+    const address = String(s.address || '').trim();
+    if (!/^[^\s]{1,260}$/.test(address)) throw new Error('A server needs an address without spaces.');
+    const was = old.find(o => o && o.ip === address) || {};
+    const parts = [tag(8, 'name', str(String(s.name || address).slice(0, 80))), tag(8, 'ip', str(address))];
+    if (typeof was.icon === 'string') parts.push(tag(8, 'icon', str(was.icon)));
+    if (typeof was.acceptTextures === 'number') parts.push(tag(1, 'acceptTextures', Buffer.from([was.acceptTextures & 0xff])));
+    return Buffer.concat([...parts, Buffer.from([0])]);
+  });
+  const count = Buffer.alloc(4);
+  count.writeInt32BE(items.length);
+  await fsp.writeFile(file, Buffer.concat([Buffer.from([10]), str(''), tag(9, 'servers', Buffer.concat([Buffer.from([10]), count, ...items])), Buffer.from([0])]));
+}
+
 // ---------- logs ----------
+
+// code that is part of the game or a loader, not of a mod
+const NOT_A_MOD = /^(net\.minecraft\.|com\.mojang\.|java\.|javax\.|jdk\.|sun\.|org\.lwjgl\.|net\.fabricmc\.|org\.quiltmc\.|org\.spongepowered\.|cpw\.mods\.|net\.minecraftforge\.|net\.neoforged\.|it\.unimi\.|com\.google\.|org\.apache\.|io\.netty\.|knot\/)/;
+
+/** One line on what the crash report written since `since` points at, or null when there is none. */
+async function crashHint(instId, since) {
+  const report = (await list(instId, 'crashes')).find(c => c.time >= since);
+  if (!report) return null;
+  const t = (await text(instId, report.name)).join('\n');
+  const what = /^Description: (.+)$/m.exec(t)?.[1] || 'crash';
+  const suspects = /Suspected Mods?:\s*([^\n]*(?:\n\t(?!at )[^\n]+)?)/.exec(t)?.[1].replace(/\s+/g, ' ').trim();
+  const frame = [...t.matchAll(/^\s+at ([\w.$/]+)\(/gm)].map(m => m[1]).find(c => !NOT_A_MOD.test(c));
+  const who = suspects && !/^(NONE|Unknown)/i.test(suspects) ? `suspected mod: ${suspects}` : frame ? `first mod code in the crash: ${frame}` : 'no mod stands out';
+  return `${report.name}: ${what}; ${who}`;
+}
+
 
 /** Lines of the game's latest.log, or of one crash report (the last megabyte at most). */
 async function text(instId, crash) {
@@ -135,4 +276,4 @@ async function setIcon(instId, file) {
   await fsp.writeFile(path.join(paths.instances, instId, 'icon.png'), img.resize({ width: 96, height: 96 }).toPNG());
 }
 
-module.exports = { list, remove, open, backupWorld, gameServers, text, upload, setIcon, nbt, KINDS };
+module.exports = { list, remove, open, backupWorld, backupAll, toggle, image, copyImage, reveal, copySettings, addDatapacks, saveGameServers, crashHint, gameServers, text, upload, setIcon, nbt, KINDS };

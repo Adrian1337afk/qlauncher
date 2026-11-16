@@ -304,3 +304,14 @@ canvas.cape, .cape.ph { width: 50px; height: 80px; image-rendering: pixelated; }
 .shots figcaption { display: flex; gap: 8px; align-items: center; padding: 8px 10px; font-size: 11px; color: var(--muted); }
 .shots figcaption span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tabs { flex-wrap: wrap; }
+
+/* 3D skin, play chart, screenshot viewer */
+.skin3d { width: 150px; height: 230px; perspective: 700px; cursor: grab; flex: none; }
+.skin3d .model, .skin3d .box { position: absolute; transform-style: preserve-3d; }
+.skin3d .model { left: 50%; top: 14px; }
+.skin3d .face { position: absolute; image-rendering: pixelated; backface-visibility: hidden; background-repeat: no-repeat; }
+.chart { display: flex; align-items: flex-end; gap: 4px; height: 70px; margin-top: 16px; }
+.chart i { flex: 1; background: var(--accent); min-height: 1px; opacity: .85; }
+.chart i.zero { background: var(--line); }
+.viewer img { max-width: 100%; max-height: calc(100vh - 260px); display: block; margin: 16px auto 0; }
+.toast button { margin-left: 12px; }

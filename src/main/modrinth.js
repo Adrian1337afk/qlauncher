@@ -23,13 +23,14 @@ async function search({ query = '', mcVersion, loader, offset = 0, type = 'mod' 
   };
 }
 
-const folderFor = type => ({ mod: 'mods', resourcepack: 'resourcepacks', shader: 'shaderpacks' }[type] || 'mods');
+const folderFor = type => ({ mod: 'mods', resourcepack: 'resourcepacks', shader: 'shaderpacks', datapack: 'datapacks' }[type] || 'mods');
 
 /** Best version of `project` for the instance, or null. */
 async function bestVersion(project, inst, type = 'mod') {
   const qs = new URLSearchParams({ game_versions: JSON.stringify([inst.mcVersion]) });
   // Quilt runs Fabric mods too
   if (type === 'mod') qs.set('loaders', JSON.stringify({ fabric: ['fabric'], quilt: ['quilt', 'fabric'], forge: ['forge'], neoforge: ['neoforge'] }[inst.loader] || ['minecraft']));
+  if (type === 'datapack') qs.set('loaders', '["datapack"]');
   const versions = await net.getJson(`${API}/project/${encodeURIComponent(project)}/version?${qs}`);
   return versions.find(v => v.version_type === 'release') || versions[0] || null;
 }

@@ -21,6 +21,7 @@ const servers = require('./servers');
 const discord = require('./discord');
 const modcfg = require('./modcfg');
 const content = require('./content');
+const net = require('./net');
 
 const DEFAULT_SETTINGS = {
   memoryMin: 512,
@@ -35,6 +36,9 @@ const DEFAULT_SETTINGS = {
   qtiersJar: '',
   qtiersRepo: '',
   closeOnLaunch: false,
+  backupWorlds: false,
+  watch: [], // player names on the Tiers watchlist
+  watchSeen: {},
   showSnapshots: false,
   accent: '#c8ff3d',
   servers: [], // favourite server addresses shown on Home
@@ -115,6 +119,12 @@ async function launch(id, server) {
       await require('./forge').ensure({ version: installed.version, vanillaJar: installed.vanillaJar, mcVersion: inst.mcVersion, javaPath }, progress, log);
     }
 
+    for (const w of await instances.checkMods(id).catch(() => [])) log(`[qlauncher] warning: ${w}`);
+    if (s.backupWorlds) {
+      progress({ text: 'Backing up worlds' });
+      await content.backupAll(id, log).catch(e => log(`[qlauncher] warning: world backup failed: ${e.message}`));
+    }
+
     inst = instances.get(id);
     const args = mc.buildArgs({ inst, account, installed, settings: s, server });
     await fsp.mkdir(inst.gameDir, { recursive: true });
@@ -138,7 +148,12 @@ async function launch(id, server) {
         buf += chunk;
         const lines = buf.split(/\r?\n/);
         buf = lines.pop();
-        for (const l of lines) log(l);
+        for (const l of lines) {
+          log(l);
+          // remember the server the player joins, for the Rejoin button
+          const m = /Connecting to ([A-Za-z0-9.-]+), (\d+)/.exec(l);
+          if (m) instances.update(id, { lastServer: m[2] === '25565' ? m[1] : `${m[1]}:${m[2]}` }).catch(() => {});
+        }
       });
       stream.on('end', () => buf && log(buf));
     };
@@ -150,7 +165,13 @@ async function launch(id, server) {
       running.delete(id);
       presence();
       const cur = instances.get(id);
-      await instances.update(id, { playTime: (cur.playTime || 0) + (Date.now() - started) }).catch(() => {});
+      const day = new Date(started).toISOString().slice(0, 10);
+      const stats = Object.fromEntries(Object.entries({ ...cur.stats, [day]: (cur.stats?.[day] || 0) + (Date.now() - started) }).sort().slice(-90));
+      await instances.update(id, { playTime: (cur.playTime || 0) + (Date.now() - started), stats }).catch(() => {});
+      if (code) {
+        const hint = await content.crashHint(id, started).catch(() => null);
+        if (hint) log(`[qlauncher] crash report ${hint}`);
+      }
       log(`[qlauncher] Minecraft exited with code ${code}`);
       send('state', { id, running: false, code });
       if (s.closeOnLaunch && win?.isMinimized()) win.restore();
@@ -251,7 +272,10 @@ const handlers = {
     return r.canceled ? null : packs.importFolder(r.filePaths[0], p => send('progress', { id: null, ...p }));
   },
   'packs:checkUpdate': (_e, id) => packs.packUpdate(id, settings().curseforgeKey),
-  'packs:update': (_e, id) => packs.updatePack(id, p => send('progress', { id: null, ...p }), settings().curseforgeKey),
+  'packs:update': (_e, id) => {
+    if (running.has(id)) throw new Error('Close the game first.');
+    return packs.updatePack(id, p => send('progress', { id: null, ...p }), settings().curseforgeKey);
+  },
 
   'mods:updates': (_e, id) => modUpdates(id),
   'mods:updateAll': async (_e, id) => {
@@ -270,6 +294,30 @@ const handlers = {
   'content:open': (_e, id, kind, name) => content.open(id, kind, name),
   'content:backup': (_e, id, name) => content.backupWorld(id, name),
   'content:servers': (_e, id) => content.gameServers(id),
+  'content:saveServers': (_e, id, list) => {
+    if (running.has(id)) throw new Error('Close the game first: it saves its own server list when it exits.');
+    return content.saveGameServers(id, Array.isArray(list) ? list : []);
+  },
+  'content:toggle': (_e, id, kind, name) => {
+    if (running.has(id)) throw new Error('Close the game first.');
+    return content.toggle(id, kind, name);
+  },
+  'content:image': (_e, id, name) => content.image(id, name),
+  'content:copyImage': (_e, id, name) => content.copyImage(id, name),
+  'content:reveal': (_e, id, kind, name) => content.reveal(id, kind, name),
+  'content:copySettings': async (_e, from, to) => {
+    if (running.has(to)) throw new Error('Close the game first.');
+    return content.copySettings(from, to);
+  },
+  'content:datapacks': (_e, id, world) => content.addDatapacks(id, world),
+  'instances:check': (_e, id) => instances.checkMods(id),
+  // the portable exe cannot update itself: it only learns that a newer release exists
+  'app:update': async () => {
+    if (!app.isPackaged || !process.env.PORTABLE_EXECUTABLE_DIR) return null;
+    const r = await net.getJson('https://api.github.com/repos/Adrian1337afk/qlauncher/releases/latest').catch(() => null);
+    const v = String(r?.tag_name || '').replace(/^v/, '');
+    return /^\d+\.\d+\.\d+$/.test(v) && v.localeCompare(app.getVersion(), undefined, { numeric: true }) > 0 ? { version: v, url: `https://github.com/Adrian1337afk/qlauncher/releases/tag/v${v}` } : null;
+  },
   'content:text': (_e, id, crash) => content.text(id, crash),
   'content:upload': (_e, lines) => content.upload(Array.isArray(lines) ? lines.map(String) : []),
   'instances:setIcon': async (_e, id) => {
