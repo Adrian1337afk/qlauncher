@@ -13,7 +13,8 @@ const modrinth = require('./modrinth');
 const instances = require('./instances');
 
 const MODS = {
-  qclient: { name: 'qclient', github: 'Adrian1337afk/qclient', desc: 'PvP client: HUD, modules and tweaks.' },
+  // the qclient repo is private, so its jars are mirrored to a prerelease on the public qtiers repo
+  qclient: { name: 'qclient', github: 'Adrian1337afk/qclient', release: 'Adrian1337afk/qtiers/releases/tags/qclient-builds', desc: 'PvP client: HUD, modules and tweaks.' },
   qtiers: { name: 'qtiers', github: 'Adrian1337afk/qtiers', desc: 'Tiers from six tier lists next to every name.' },
 };
 const COMPANIONS = ['fabric-api', 'modmenu'];
@@ -41,12 +42,13 @@ function inRange(mc, range) {
   });
 }
 
-function jarRange(file) {
+/** Minecraft range and mod version from a jar's fabric.mod.json, or null if it is not a Fabric mod. */
+function jarInfo(file) {
   try {
     const e = new AdmZip(file).getEntry('fabric.mod.json');
-    const j = JSON.parse(e.getData().toString('utf8').replace(/^﻿/, ''));
+    const j = JSON.parse(e.getData().toString('utf8').replace(/^\ufeff/, ''));
     const r = j.depends?.minecraft;
-    return Array.isArray(r) ? r.join(' || ') : r || '*';
+    return { range: Array.isArray(r) ? r.join(' || ') : r || '*', version: String(j.version || '0') };
   } catch { return null; }
 }
 
@@ -56,12 +58,12 @@ function repoDir(mod, settings) {
   return settings[`${mod}Repo`] || path.resolve(app.getAppPath(), '..', mod);
 }
 
-/** Every jar we know of for `mod`: { file, label, range, source }. Newest local builds first. */
+/** Every jar we know of for `mod`: { file, label, range, version, source }. Newest mod version first. */
 function candidates(mod, settings) {
   const out = [];
   const add = (file, source) => {
-    const range = jarRange(file);
-    if (range) out.push({ file, label: (/\+([^+]+)\.jar$/.exec(file) || [])[1] || '', range, source });
+    const info = jarInfo(file);
+    if (info) out.push({ file, label: (/\+([^+]+)\.jar$/.exec(file) || [])[1] || '', ...info, source });
   };
   const versionsDir = path.join(repoDir(mod, settings), 'versions');
   let dirs = [];
@@ -82,20 +84,21 @@ function candidates(mod, settings) {
   }
   const cache = path.join(paths.cache, mod);
   try { for (const f of fs.readdirSync(cache)) if (f.endsWith('.jar')) add(path.join(cache, f), 'release'); } catch { /* none */ }
-  return out;
+  // stable sort: on equal versions a local build still beats the bundled and release copies
+  return out.sort((a, b) => cmp(b.version, a.version));
 }
 
-async function releaseJar(mod, mc) {
-  const rel = await net.getJson(`https://api.github.com/repos/${MODS[mod].github}/releases/latest`, {
+/** Downloads every jar of the latest GitHub release into the cache (kept, so it also works offline later). */
+async function fetchRelease(mod) {
+  const rel = await net.getJson(`https://api.github.com/repos/${MODS[mod].release || `${MODS[mod].github}/releases/latest`}`, {
     headers: { Accept: 'application/vnd.github+json' },
-  }).catch(() => null);
+    signal: AbortSignal.timeout(8000),
+  });
   for (const asset of rel?.assets || []) {
-    if (!asset.name.startsWith(`${mod}-`) || !asset.name.endsWith('.jar')) continue;
-    const dest = path.join(paths.cache, mod, asset.name);
-    await net.download(asset.browser_download_url, dest, { size: asset.size });
-    if (inRange(mc, jarRange(dest))) return dest;
+    const name = path.basename(asset.name);
+    if (!name.startsWith(`${mod}-`) || !name.endsWith('.jar')) continue;
+    await net.download(asset.browser_download_url, path.join(paths.cache, mod, name), { size: asset.size });
   }
-  return null;
 }
 
 function override(mod, settings) {
@@ -108,8 +111,10 @@ function localJar(mod, settings, mc) {
   return override(mod, settings) || candidates(mod, settings).find(c => inRange(mc, c.range))?.file || null;
 }
 
+/** Fetches the latest release first, so every launch gets the newest build that covers `mc`. */
 async function findJar(mod, settings, mc) {
-  return localJar(mod, settings, mc) || (await releaseJar(mod, mc).catch(() => null));
+  if (!override(mod, settings)) await fetchRelease(mod).catch(() => {}); // offline: use what we have
+  return localJar(mod, settings, mc);
 }
 
 /** For the UI: build labels we have jars for, and whether `mc` is covered. */

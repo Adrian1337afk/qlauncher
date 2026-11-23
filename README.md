@@ -10,10 +10,12 @@ and qtiers ready to play like NoRisk Client.
   memory, Java, JVM arguments and window size. Duplicate, open folders, move to
   the recycle bin.
 - **qclient and qtiers**: switch either on for a Fabric instance and qlauncher
-  keeps it, Fabric API and Mod Menu in the mods folder before every launch. The
-  jar comes from, in order: the override jar in Settings, the newest build in
-  `<source>/versions/<mc>/build/libs`, the builds shipped inside the exe, the
-  latest GitHub release. The Minecraft range in each jar's `fabric.mod.json`
+  keeps it, Fabric API and Mod Menu in the mods folder before every launch. Each
+  launch downloads the latest GitHub release (qclient's jars come from the
+  `qclient-builds` release on the qtiers repo). The override jar in Settings
+  wins; otherwise the newest mod version among the builds in
+  `<source>/versions/<mc>/build/libs`, the builds shipped inside the exe and the
+  downloaded releases is used. The Minecraft range in each jar's `fabric.mod.json`
   decides which versions it is used for (the qtiers 26.1 build covers 26.1 to
   26.1.2, for example).
 - **Tiers page**: look up any player on MCTiers, PvPTiers, SubTiers, MCPVP,

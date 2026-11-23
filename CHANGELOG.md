@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.1 (2026-11-23)
+
+### Changed
+- **qclient and qtiers update themselves.** Every launch fetches the latest release and uses the
+  newest build for the instance's Minecraft version. Before, the builds inside the exe were used
+  even when a newer release existed. Offline, the last downloaded build is used.
+
+### Security
+- **Rejoin.** A chat message that looked like the game's "Connecting to" line could set the
+  server the Rejoin button joins. Chat lines are now ignored.
+
 ## 0.5.0 (2026-11-16)
 
 ### Added

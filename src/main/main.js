@@ -151,7 +151,8 @@ async function launch(id, server) {
         for (const l of lines) {
           log(l);
           // remember the server the player joins, for the Rejoin button
-          const m = /Connecting to ([A-Za-z0-9.-]+), (\d+)/.exec(l);
+          // only the game's own message counts: chat lines are logged too and could fake one
+          const m = l.includes('[CHAT]') ? null : /(?:^|CDATA\[|\]: )Connecting to ([A-Za-z0-9.-]+), (\d+)(?:\]\]>.*)?$/.exec(l);
           if (m) instances.update(id, { lastServer: m[2] === '25565' ? m[1] : `${m[1]}:${m[2]}` }).catch(() => {});
         }
       });
