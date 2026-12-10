@@ -2,6 +2,11 @@
 
 # qlauncher
 
+> [!WARNING]
+> **qlauncher is in beta and still a work in progress.** Expect bugs and missing features, and
+> things may change between versions. Back up worlds you care about. Report problems in
+> [Issues](https://github.com/Adrian1337afk/qlauncher/issues).
+
 **A Minecraft launcher for PvP players: instances like Prism, client mods like Feather.**
 
 qlauncher keeps every Minecraft setup in its own instance, installs mods and modpacks from
