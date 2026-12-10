@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.2 (2026-12-10)
+
+### Changed
+- **qclient is work in progress.** Its switch is greyed out and marked WIP. Instances that still had
+  it on start without it: qlauncher takes `qclient.jar` out of the mods folder.
+- **Update window.** At start and every 6 hours qlauncher checks GitHub for a newer release and asks
+  in a window whether to update. The installed launcher downloads it and restarts; the portable exe
+  opens the release page.
+
+### Notes
+- Not tested: the download and install of an update. The check only works while the qlauncher
+  repository on GitHub is public.
+
 ## 0.5.1 (2026-11-23)
 
 ### Changed

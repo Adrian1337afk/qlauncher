@@ -312,13 +312,6 @@ const handlers = {
   },
   'content:datapacks': (_e, id, world) => content.addDatapacks(id, world),
   'instances:check': (_e, id) => instances.checkMods(id),
-  // the portable exe cannot update itself: it only learns that a newer release exists
-  'app:update': async () => {
-    if (!app.isPackaged || !process.env.PORTABLE_EXECUTABLE_DIR) return null;
-    const r = await net.getJson('https://api.github.com/repos/Adrian1337afk/qlauncher/releases/latest').catch(() => null);
-    const v = String(r?.tag_name || '').replace(/^v/, '');
-    return /^\d+\.\d+\.\d+$/.test(v) && v.localeCompare(app.getVersion(), undefined, { numeric: true }) > 0 ? { version: v, url: `https://github.com/Adrian1337afk/qlauncher/releases/tag/v${v}` } : null;
-  },
   'content:text': (_e, id, crash) => content.text(id, crash),
   'content:upload': (_e, lines) => content.upload(Array.isArray(lines) ? lines.map(String) : []),
   'instances:setIcon': async (_e, id) => {
@@ -384,14 +377,37 @@ app.whenReady().then(async () => {
   await fsp.mkdir(paths.instances, { recursive: true });
   createWindow();
   presence();
-  // installed builds update themselves from GitHub releases; the portable exe cannot replace itself
-  if (app.isPackaged && !process.env.PORTABLE_EXECUTABLE_DIR) {
-    const { autoUpdater } = require('electron-updater');
-    autoUpdater.on('update-downloaded', i => send('update', i.version));
-    autoUpdater.on('error', () => {});
-    autoUpdater.checkForUpdates().catch(() => {});
-  }
+  checkUpdate();
+  setInterval(checkUpdate, 6 * 3600 * 1000);
 });
+
+const asked = new Set();
+/** Asks in a window to update when GitHub has a newer release. Each version is asked about once per run. */
+async function checkUpdate() {
+  const r = await net.getJson('https://api.github.com/repos/Adrian1337afk/qlauncher/releases/latest', { signal: AbortSignal.timeout(10000) }).catch(() => null);
+  const v = String(r?.tag_name || '').replace(/^v/, '');
+  if (!/^\d+\.\d+\.\d+$/.test(v) || v.localeCompare(app.getVersion(), undefined, { numeric: true }) <= 0 || asked.has(v) || !win) return;
+  asked.add(v);
+  const url = `https://github.com/Adrian1337afk/qlauncher/releases/tag/v${v}`;
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'info', title: 'Update available', message: `qlauncher ${v} is out.`,
+    detail: `You have ${app.getVersion()}. Update to the latest version?`, buttons: ['Update', 'Later'], defaultId: 0, cancelId: 1,
+  });
+  if (response !== 0) return;
+  // the portable exe (and a dev run) cannot replace itself: open the download page
+  if (!app.isPackaged || process.env.PORTABLE_EXECUTABLE_DIR) return shell.openExternal(url);
+  try {
+    const { autoUpdater } = require('electron-updater');
+    autoUpdater.autoDownload = false;
+    await autoUpdater.checkForUpdates();
+    send('update', `Downloading qlauncher ${v}. The launcher restarts when it is done.`);
+    await autoUpdater.downloadUpdate();
+    autoUpdater.quitAndInstall();
+  } catch (e) {
+    dialog.showMessageBox(win, { type: 'error', title: 'Update failed', message: 'The update could not be installed.', detail: `${e.message}\n\nDownload it from the releases page instead.` });
+    shell.openExternal(url);
+  }
+}
 
 app.on('window-all-closed', () => {
   // keep running games alive; they are separate processes and survive the launcher closing

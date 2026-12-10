@@ -14,7 +14,7 @@ const instances = require('./instances');
 
 const MODS = {
   // the qclient repo is private, so its jars are mirrored to a prerelease on the public qtiers repo
-  qclient: { name: 'qclient', github: 'Adrian1337afk/qclient', release: 'Adrian1337afk/qtiers/releases/tags/qclient-builds', desc: 'PvP client: HUD, modules and tweaks.' },
+  qclient: { name: 'qclient', github: 'Adrian1337afk/qclient', release: 'Adrian1337afk/qtiers/releases/tags/qclient-builds', wip: true, desc: 'PvP client: HUD, modules and tweaks.' },
   qtiers: { name: 'qtiers', github: 'Adrian1337afk/qtiers', desc: 'Tiers from six tier lists next to every name.' },
 };
 const COMPANIONS = ['fabric-api', 'modmenu'];
@@ -142,7 +142,9 @@ function supports(mod, settings, mc) {
 /** Makes sure the instance has its enabled client mods and their companions. Returns warnings. */
 async function ensure(inst, settings, log) {
   const warnings = [];
-  const wanted = Object.keys(MODS).filter(m => inst[m]);
+  // a work-in-progress mod is taken out of instances that still have it switched on
+  for (const m of Object.keys(MODS).filter(m => MODS[m].wip)) await fsp.rm(path.join(inst.modsDir, `${m}.jar`), { force: true });
+  const wanted = Object.keys(MODS).filter(m => inst[m] && !MODS[m].wip);
   if (inst.loader !== 'fabric' || !wanted.length) return warnings;
   await fsp.mkdir(inst.modsDir, { recursive: true });
 

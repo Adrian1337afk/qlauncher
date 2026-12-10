@@ -99,7 +99,7 @@ function inRange(mc, range) {
     return { '>=': d >= 0, '<=': d <= 0, '>': d > 0, '<': d < 0, '=': d === 0 }[op];
   });
 }
-const cmCovers = (mod, mc) => (state.cm[mod]?.ranges || []).some(r => inRange(mc, r));
+const cmCovers = (mod, mc) => !state.cm[mod]?.wip && (state.cm[mod]?.ranges || []).some(r => inRange(mc, r));
 
 // tiers: mcpvp palette, same as the qtiers mod
 const TIER_COLORS = { 3: '#ffda55', 4: '#e8be3c', 5: '#c4a34b', 6: '#9eb3d1', 7: '#91a0b7', 8: '#858d9c', 9: '#eb9138', 10: '#d47d32', 11: '#bd6b2b',
@@ -221,7 +221,7 @@ const VIEWS = {
             ${busy ? 'Wait' : running ? 'Stop' : 'Play'}</button>
         </div>` : `
         <div class="playcard">
-          <div class="pick"><span style="font-size:16px;font-weight:500">No instances yet</span><span class="sub">Create one with qclient and qtiers preinstalled, or a plain one.</span></div>
+          <div class="pick"><span style="font-size:16px;font-weight:500">No instances yet</span><span class="sub">Create one with qtiers preinstalled, or a plain one.</span></div>
           <button class="btn play primary" data-act="new" data-preset="all">Create</button>
         </div>`}
       </section>
@@ -237,10 +237,10 @@ const VIEWS = {
         <section>
           <h2 class="sec"><span>Client mods</span><span>02</span></h2>
           <ul class="rows">${CM.map(mod => { const c = state.cm[mod] || {}; return `
-            <li class="row row-fill" data-act="new" data-preset="${mod}"><span class="tile logo"><img src="img/${mod === 'qtiers' ? 'qtiers.svg' : 'qclient.png'}" alt=""></span>
-              <span><span class="name">${mod}</span><span class="sub">${esc(c.desc || '')}</span>
+            <li class="row row-fill"${c.wip ? ' style="opacity:.5;cursor:default"' : ` data-act="new" data-preset="${mod}"`}><span class="tile logo"><img src="img/${mod === 'qtiers' ? 'qtiers.svg' : 'qclient.png'}" alt=""></span>
+              <span><span class="name">${mod}${c.wip ? ' <span class="muted small">WIP</span>' : ''}</span><span class="sub">${esc(c.desc || '')}</span>
                 <span class="sub">${c.labels?.length ? `builds: ${esc(c.labels.join(' · '))}` : 'no build found · uses GitHub release'}</span></span>
-              <span class="arrow">+</span></li>`; }).join('')}
+              <span class="arrow">${c.wip ? '' : '+'}</span></li>`; }).join('')}
           </ul>
         </section>
         <section>
@@ -454,7 +454,7 @@ const words = k => k.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLo
 /** Shows the on/off options of qclient and qtiers under the instance settings. */
 async function loadModCfg() {
   const i = getInst(state.detail.id);
-  const mods = i ? CM.filter(m => i[m]) : [];
+  const mods = i ? CM.filter(m => i[m] && !state.cm[m]?.wip) : [];
   const got = await Promise.all(mods.map(m => call('modcfg:get', i.id, m).catch(() => null)));
   const el = $('#cmcfg');
   if (!el || state.detail.id !== i?.id) return;
@@ -613,8 +613,8 @@ function instRows() {
   const f = (state.instFilter || '').toLowerCase();
   const list = state.instances.filter(i => !f || `${i.name} ${i.mcVersion} ${i.loader}`.toLowerCase().includes(f));
   if (!state.instances.length) {
-    return `<li class="empty"><div class="big">No instances yet.</div>Create one: plain vanilla, Fabric, or Fabric with qclient and qtiers.<br><br>
-      <button class="btn primary" data-act="new" data-preset="all">${svg('plus')} qclient + qtiers</button>
+    return `<li class="empty"><div class="big">No instances yet.</div>Create one: plain vanilla, Fabric, or Fabric with qtiers.<br><br>
+      <button class="btn primary" data-act="new" data-preset="all">${svg('plus')} Fabric + qtiers</button>
       <button class="btn" data-act="new">${svg('plus')} Custom</button></li>`;
   }
   const row = i => `
@@ -643,7 +643,7 @@ function settingsTab(i) {
       <div class="seg">${['vanilla', 'fabric', 'quilt', 'forge', 'neoforge'].map(l => `<button class="${i.loader === l ? 'on' : ''}" data-act="iloader" data-loader="${l}">${LOADER_NAME[l] || 'Vanilla'}</button>`).join('')}</div></label>
     ${modded(i) ? `
     <label class="field"><span>${LOADER_NAME[i.loader]} build</span><select data-iset="loaderVersion" id="loader-sel"><option value="">Latest stable</option></select></label>
-    ${i.loader !== 'fabric' ? '' : CM.map(mod => `<div style="margin-top:18px"><label class="switch"><input type="checkbox" data-iset="${mod}" ${i[mod] ? 'checked' : ''} ${i[mod] || cmCovers(mod, i.mcVersion) ? '' : 'disabled'}><i></i>${mod} <span class="muted small">${cmCovers(mod, i.mcVersion) ? `(${esc(state.cm[mod]?.desc || '')})` : `(no build for ${esc(i.mcVersion)})`}</span></label></div>`).join('')}` : ''}
+    ${i.loader !== 'fabric' ? '' : CM.map(mod => `<div style="margin-top:18px"><label class="switch"><input type="checkbox" data-iset="${mod}" ${i[mod] && !state.cm[mod]?.wip ? 'checked' : ''} ${cmCovers(mod, i.mcVersion) || (i[mod] && !state.cm[mod]?.wip) ? '' : 'disabled'}><i></i>${mod} <span class="muted small">${state.cm[mod]?.wip ? '(WIP)' : cmCovers(mod, i.mcVersion) ? `(${esc(state.cm[mod]?.desc || '')})` : `(no build for ${esc(i.mcVersion)})`}</span></label></div>`).join('')}` : ''}
     <div class="row2">
       <label class="field"><span>Min memory (MB)</span><input type="number" data-iset="memoryMin" value="${i.memoryMin ?? ''}" placeholder="${s.memoryMin}"></label>
       <label class="field"><span>Max memory (MB)</span><input type="number" data-iset="memoryMax" value="${i.memoryMax ?? ''}" placeholder="${s.memoryMax}"></label>
@@ -1134,7 +1134,7 @@ async function skinChange(el, fn, msg) {
 // ---------- new instance modal ----------
 
 async function openNew(preset, mc) {
-  const want = preset === 'all' ? CM : CM.includes(preset) ? [preset] : [];
+  const want = (preset === 'all' ? CM : CM.includes(preset) ? [preset] : []).filter(mod => !state.cm[mod]?.wip);
   const m = { name: '', mc: mc || null, loader: want.length ? 'fabric' : 'vanilla', qclient: want.includes('qclient'), qtiers: want.includes('qtiers'), filter: '' };
   if (!state.versions) state.versions = await attempt(() => call('versions:list'));
   if (!state.fabricGames) state.fabricGames = await call('fabric:games').catch(() => []);
@@ -1166,7 +1166,7 @@ async function openNew(preset, mc) {
         <button class="${m.loader === 'fabric' ? 'on' : ''}" data-l="fabric" ${fabricOk ? '' : 'disabled title="Fabric does not support this version"'}>Fabric</button>
         ${['quilt', 'forge', 'neoforge'].map(l => `<button class="${m.loader === l ? 'on' : ''}" data-l="${l}">${LOADER_NAME[l]}</button>`).join('')}</div></label>
       ${CM.map(mod => `<div style="margin-top:14px"><label class="switch"><input type="checkbox" data-cm="${mod}" ${m[mod] ? 'checked' : ''} ${ok[mod] && m.loader === 'fabric' ? '' : 'disabled'}><i></i>
-        ${mod} <span class="muted small">${ok[mod] ? `(${esc(state.cm[mod]?.desc || '')})` : `(Fabric only · builds: ${esc((state.cm[mod]?.labels || []).join(', ') || 'none')})`}</span></label></div>`).join('')}
+        ${mod} <span class="muted small">${state.cm[mod]?.wip ? '(WIP)' : ok[mod] ? `(${esc(state.cm[mod]?.desc || '')})` : `(Fabric only · builds: ${esc((state.cm[mod]?.labels || []).join(', ') || 'none')})`}</span></label></div>`).join('')}
       <p class="hint">Turning one on also adds Fabric API and Mod Menu.</p>
       <div class="foot"><button class="btn" id="n-cancel">Cancel</button><button class="btn primary" id="n-ok">${svg('plus')} Create</button></div>
     </div>`;
@@ -1391,10 +1391,10 @@ const ACTIONS = {
   },
   'pvp-setup': async (d, el) => {
     el.disabled = true;
-    await saveInst({ qclient: true, qtiers: true });
+    await saveInst({ qtiers: true });
     toast('Installing performance mods.');
     const r = await attempt(() => call('modrinth:preset', d.id));
-    if (r) toast(`PvP setup done: qclient, qtiers and ${r.installed.length} performance file${r.installed.length === 1 ? '' : 's'}.`);
+    if (r) toast(`PvP setup done: qtiers and ${r.installed.length} performance file${r.installed.length === 1 ? '' : 's'}.`);
     await refresh();
     render();
   },
@@ -1636,7 +1636,7 @@ window.q.on('state', async s => {
   }
 });
 window.q.on('ms-code', msModal);
-window.q.on('update', v => toast(`qlauncher ${v} is downloaded. It installs when you close the launcher.`));
+window.q.on('update', msg => toast(msg));
 
 // ---------- clock & globe ----------
 
@@ -1694,13 +1694,5 @@ setInterval(tick, 1000);
   await refresh();
   if (!state.accounts.accounts.length) state.view = 'home';
   render();
-  call('app:update').then(u => {
-    if (!u) return;
-    const t = document.createElement('div');
-    t.className = 'toast';
-    t.innerHTML = `qlauncher ${esc(u.version)} is out. <button class="btn sm primary" data-act="link" data-url="${esc(u.url)}">Download</button><button class="btn sm" id="u-x">Later</button>`;
-    $('#toasts').appendChild(t);
-    t.querySelector('#u-x').addEventListener('click', () => t.remove());
-  }).catch(() => {});
   refreshLogSelect();
 })();

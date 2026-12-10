@@ -9,7 +9,8 @@ and qtiers ready to play like NoRisk Client.
   version from Mojang's manifest, with Fabric, Quilt, Forge or NeoForge (any build). Per-instance
   memory, Java, JVM arguments and window size. Duplicate, open folders, move to
   the recycle bin.
-- **qclient and qtiers**: switch either on for a Fabric instance and qlauncher
+- **qclient and qtiers**: qclient is work in progress and switched off for now.
+  Switch qtiers on for a Fabric instance and qlauncher
   keeps it, Fabric API and Mod Menu in the mods folder before every launch. Each
   launch downloads the latest GitHub release (qclient's jars come from the
   `qclient-builds` release on the qtiers repo). The override jar in Settings
