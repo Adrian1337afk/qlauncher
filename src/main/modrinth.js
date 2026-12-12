@@ -72,7 +72,7 @@ async function install(instId, project, type = 'mod', log = () => {}, seen = new
   return out;
 }
 
-/** Mods installed from Modrinth that have a newer file: [{ source, project, from, to }]. */
+/** Mods installed from Modrinth that have a newer file: [{ source, project, from, to, version }]. */
 async function updates(instId) {
   const inst = instances.get(instId);
   const out = [];
@@ -81,7 +81,7 @@ async function updates(instId) {
     const v = await bestVersion(project, inst).catch(() => null);
     const to = v && path.basename(String((v.files.find(f => f.primary) || v.files[0]).filename));
     // a disabled or deleted mod is left alone
-    if (to && to !== file && await net.exists(path.join(inst.modsDir, file))) out.push({ source: 'modrinth', project, from: file, to });
+    if (to && to !== file && await net.exists(path.join(inst.modsDir, file))) out.push({ source: 'modrinth', project, from: file, to, version: v.version_number });
   }), 8);
   return out;
 }

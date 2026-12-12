@@ -244,7 +244,7 @@ const VIEWS = {
           </ul>
         </section>
         <section>
-          <h2 class="sec"><span>Your tiers</span><span>06</span></h2>
+          <h2 class="sec"><span>Your tiers</span><span>07</span></h2>
           <ul class="rows" id="home-tiers">${activeAccount() ? '<li class="empty small">Loading tiers…</li>' : '<li class="empty small">Add an account to see your tiers.</li>'}</ul>
         </section>
       </div>
@@ -351,7 +351,7 @@ const VIEWS = {
     if (!state.tierQuery) state.tierQuery = activeAccount()?.name || '';
     return `
       <h1 class="page" style="display:flex;align-items:center;gap:16px"><img src="img/qtiers.svg" alt="" width="52" height="52">Tiers</h1>
-      <p class="tag" style="margin:-10px 0 18px">Every tier list in one place: MCTiers, PvPTiers, SubTiers, MCPVP, PVPHQ and TierMC.</p>
+      <p class="tag" style="margin:-10px 0 18px">Every tier list in one place: MCTiers, PvPTiers, SubTiers, MCPVP, PVPHQ, TierMC and Minemen.</p>
       <div class="toolbar">
         <input type="search" id="tier-q" placeholder="Player name or UUID" value="${esc(state.tierQuery)}" style="max-width:340px">
         <button class="btn primary" data-act="tier-search">Look up</button>
@@ -575,7 +575,7 @@ function activeAccount() {
 async function showTiers(query, force) {
   const out = $('#tier-out');
   if (!out) return;
-  out.innerHTML = '<div class="empty"><span class="dot"></span> Asking six tier lists…</div>';
+  out.innerHTML = '<div class="empty"><span class="dot"></span> Asking seven tier lists…</div>';
   let r;
   try { r = await lookupTiers(query, force); } catch (e) { out.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   if (state.view !== 'tiers' || $('#tier-out') !== out) return;
@@ -586,7 +586,7 @@ async function showTiers(query, force) {
     <div class="ihead" style="margin-top:22px"><span id="tier-head"></span>
       <div class="grow">
         <h1 class="page" style="font-size:40px">${esc(r.name)}</h1>
-        <div class="muted small" style="margin-top:8px">${esc(r.uuid)} · ranked on ${ranked.length} of 6${best ? ` · best ${esc(best.x.short)} ${tierCode(best.t)} ${esc(best.m)}` : ''}</div>
+        <div class="muted small" style="margin-top:8px">${esc(r.uuid)} · ranked on ${ranked.length} of ${r.sources.length}${best ? ` · best ${esc(best.x.short)} ${tierCode(best.t)} ${esc(best.m)}` : ''}</div>
       </div>
       <button class="btn" data-act="link" data-url="https://namemc.com/profile/${esc(r.uuid)}">NameMC ↗</button>
     </div>
@@ -924,6 +924,102 @@ async function openPack(hit) {
     close();
     installPack(() => call('packs:install', opts), hit.title);
   });
+}
+
+// ---------- update screens ----------
+
+/** One window for launcher, mod and pack updates. `versions` and `body` are HTML; without `onOk` it only has Close. */
+function updateModal({ label, title, versions = '', body, ok, onOk }) {
+  document.querySelector('.modal-bg.updates')?.remove();
+  const bg = document.createElement('div');
+  bg.className = 'modal-bg updates';
+  bg.innerHTML = `<div class="modal upd" role="dialog" aria-label="${esc(title)}">
+    <header><span class="upd-ic">${svg('dl')}</span><div><span class="upd-label">${esc(label || 'Updates')}</span><h3>${esc(title)}</h3>${versions ? `<div class="upd-ver">${versions}</div>` : ''}</div></header>
+    <div class="upd-body">${body}</div>
+    <div class="upd-bar"><i></i></div>
+    <div class="foot"><button class="btn" id="u-no">${onOk ? 'Later' : 'Close'}</button>${onOk ? `<button class="btn primary" id="u-ok">${esc(ok)}</button>` : ''}</div></div>`;
+  document.body.appendChild(bg);
+  bg.addEventListener('mousedown', e => { if (e.target === bg && !bg.querySelector('#u-no').disabled) bg.remove(); });
+  bg.querySelector('#u-no').addEventListener('click', () => bg.remove());
+  bg.querySelector('#u-ok')?.addEventListener('click', () => onOk(bg));
+  (bg.querySelector('#u-ok') || bg.querySelector('#u-no')).focus();
+  return bg;
+}
+
+const jump = (from, to) => `<s>${esc(from)}</s> <span>→</span> <b>${esc(to)}</b>`;
+
+/** Release notes: headings, lists, bold and code; everything else stays text. */
+function notesHtml(md) {
+  return esc(md.replace(/\r/g, '').replace(/\n {2,}(?=\S)/g, ' ')).split('\n').map(l => l.trim()).filter(Boolean)
+    .map(l => /^#+ /.test(l) ? `<h4>${l.replace(/^#+ /, '')}</h4>` : `<p${/^[-*] /.test(l) ? ' class="li"' : ''}>${l.replace(/^[-*] /, '')}</p>`)
+    .join('').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
+}
+
+function modUpdateScreen(id, { list, own }) {
+  const row = (m, sub, end) => `<li class="row row-plain"><span class="tile">${m.icon ? `<img src="${m.icon}" alt="">` : esc((m.title[0] || '?').toUpperCase())}</span>
+    <span style="min-width:0"><span class="name">${esc(m.title)}</span><span class="sub upd-ver">${sub}</span></span>${end}</li>`;
+  const body = `<ul class="rows">${list.map(u => row(u, jump(u.current || u.from, u.version || u.to),
+    `<label class="switch" title="Update ${esc(u.title)}"><input type="checkbox" checked value="${esc(`${u.source}:${u.project}`)}"><i></i></label>`)).join('')}${
+    own.map(o => row(o, esc(o.version), '<span class="chip acc">Updates itself</span>')).join('')}</ul>${
+    list.length ? '' : `<p class="upd-ok">Every mod is up to date.</p>`}`;
+  const n = list.length;
+  const bg = updateModal({
+    label: getInst(id)?.name, title: n ? `${n} mod update${n === 1 ? '' : 's'}` : 'All up to date', body, ok: `Update ${n}`,
+    onOk: n ? async w => {
+      const picked = [...w.querySelectorAll('input:checked')].map(c => c.value);
+      const ok = w.querySelector('#u-ok');
+      ok.disabled = w.querySelector('#u-no').disabled = true;
+      ok.textContent = 'Updating…';
+      w.querySelector('.upd-bar').classList.add('busy');
+      const done = await attempt(() => call('mods:updateAll', id, picked));
+      w.remove();
+      if (done !== undefined) toast(`Updated ${done} mod${done === 1 ? '' : 's'}.`);
+      await refresh();
+      loadMods();
+    } : null,
+  });
+  bg.addEventListener('change', () => {
+    const c = bg.querySelectorAll('input:checked').length;
+    const ok = bg.querySelector('#u-ok');
+    ok.textContent = `Update ${c}`;
+    ok.disabled = !c;
+  });
+}
+
+const askedUpdates = new Set();
+/** Shows the update window when GitHub has a newer launcher. Each version is offered once per run. */
+async function checkAppUpdate() {
+  const u = await call('app:update').catch(() => null);
+  if (!u || askedUpdates.has(u.version) || $('.modal-bg')) return; // another window is open: ask at the next check
+  askedUpdates.add(u.version);
+  updateModal({
+    label: 'New version', title: 'qlauncher', versions: jump(u.current, u.version),
+    body: notesHtml(u.notes) || '<p>No release notes.</p>', ok: u.portable ? 'Open download page' : 'Update and restart',
+    onOk: async bg => {
+      const [ok, no] = [bg.querySelector('#u-ok'), bg.querySelector('#u-no')];
+      ok.disabled = no.disabled = true;
+      ok.textContent = 'Starting…';
+      try {
+        await call('app:install');
+        if (u.portable) bg.remove();
+      } catch (e) {
+        no.disabled = false;
+        ok.textContent = 'Failed';
+        bg.querySelector('.upd-body').innerHTML = `<p class="upd-err">The update could not be installed: ${esc(e.message)}</p>
+          <button class="btn" data-act="link" data-url="https://github.com/Adrian1337afk/qlauncher/releases/latest">Open download page ↗</button>`;
+      }
+    },
+  });
+}
+
+/** Brings qtiers and qclient up to date in every instance and says what changed. */
+async function syncClientMods() {
+  const done = await call('clientmods:sync').catch(() => []);
+  for (const mod of new Set(done.map(u => u.mod))) {
+    const of = done.filter(u => u.mod === mod);
+    toast(`${mod} updated to ${of[0].to} in ${of.length === 1 ? of[0].name : `${of.length} instances`}.`);
+  }
+  if (done.length) { state.cm = await call('clientmods:status', null).catch(() => state.cm); loadMods(); }
 }
 
 // ---------- skins ----------
@@ -1339,16 +1435,14 @@ const ACTIONS = {
   },
   'mod-updates': async (d, el) => {
     el.disabled = true;
-    const list = await attempt(() => call('mods:updates', d.id));
+    const bg = updateModal({ label: getInst(d.id)?.name, title: 'Checking mods', body: '<div class="upd-wait"><i></i></div>' });
+    const r = await attempt(() => call('mods:updates', d.id));
     el.disabled = false;
-    if (!list) return;
-    if (!list.length) return toast('All mods are up to date.');
-    if (!confirm(`Update ${list.length} mod${list.length === 1 ? '' : 's'}?\n\n${list.map(u => `${u.from}  ->  ${u.to}`).join('\n')}`)) return;
-    toast('Updating mods.');
-    const n = await attempt(() => call('mods:updateAll', d.id));
-    if (n !== undefined) toast(`Updated ${n} mod${n === 1 ? '' : 's'}.`);
-    await refresh();
+    if (!bg.isConnected) return;
+    bg.remove();
+    if (!r) return;
     loadMods();
+    modUpdateScreen(d.id, r);
   },
   'content-open': d => attempt(() => call('content:open', state.detail.id, d.kind, d.name)),
   'content-del': async d => {
@@ -1431,8 +1525,11 @@ const ACTIONS = {
     const u = await attempt(() => call('packs:checkUpdate', d.id));
     if (u === undefined) return;
     if (!u) return toast('This pack is up to date.');
-    if (!confirm(`Update this pack to ${u.name}?\n\nWorlds, screenshots, options, the server list and mods you added are kept. The old files go to the recycle bin.`)) return;
-    installPack(() => call('packs:update', d.id), u.name);
+    updateModal({
+      label: getInst(d.id)?.name, title: 'Pack update', versions: `<b>${esc(u.name)}</b>`, ok: 'Update pack',
+      body: '<p>Worlds, screenshots, options, the server list and mods you added are kept. The old files go to the recycle bin.</p>',
+      onOk: bg => { bg.remove(); installPack(() => call('packs:update', d.id), u.name); },
+    });
   },
   export: async d => {
     const r = await attempt(() => call('packs:export', d.id));
@@ -1636,7 +1733,7 @@ window.q.on('state', async s => {
   }
 });
 window.q.on('ms-code', msModal);
-window.q.on('update', msg => toast(msg));
+window.q.on('update', percent => { const b = $('.upd .upd-bar i'); if (b) b.style.width = `${percent}%`; const t = $('.upd #u-ok'); if (t) t.textContent = `${Math.round(percent)} %`; });
 
 // ---------- clock & globe ----------
 
@@ -1694,5 +1791,9 @@ setInterval(tick, 1000);
   await refresh();
   if (!state.accounts.accounts.length) state.view = 'home';
   render();
+  checkAppUpdate();
+  syncClientMods();
+  setInterval(checkAppUpdate, 3600 * 1000);
+  setInterval(syncClientMods, 10 * 60 * 1000);
   refreshLogSelect();
 })();

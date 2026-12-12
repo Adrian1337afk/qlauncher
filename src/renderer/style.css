@@ -315,3 +315,31 @@ canvas.cape, .cape.ph { width: 50px; height: 80px; image-rendering: pixelated; }
 .chart i.zero { background: var(--line); }
 .viewer img { max-width: 100%; max-height: calc(100vh - 260px); display: block; margin: 16px auto 0; }
 .toast button { margin-left: 12px; }
+
+/* update window */
+.modal.upd { width: min(620px, calc(100vw - 32px)); padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.upd header { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); flex: none; }
+.upd header > div { padding: 20px 24px; min-width: 0; }
+.upd h3 { overflow-wrap: anywhere; }
+.upd-ic { width: 96px; flex: none; display: grid; place-items: center; background: var(--accent); color: var(--bg); }
+.upd-ic svg { width: 34px; height: 34px; fill: currentColor; }
+.upd-label { display: block; color: var(--muted); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 4px; }
+.upd-ver { margin-top: 8px; overflow-wrap: anywhere; }
+.upd-ver s { text-decoration: none; color: var(--muted); }
+.upd-ver span { color: var(--muted); }
+.upd-ver b { color: var(--accent); font-weight: 500; }
+.upd-body { padding: 6px 24px 18px; overflow: auto; line-height: 1.6; color: var(--muted); }
+.upd-body .row { color: var(--fg); }
+.upd-body h4 { color: var(--fg); font-size: 11px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; margin: 16px 0 6px; }
+.upd-body p { margin-top: 10px; }
+.upd-body p b { color: var(--fg); font-weight: 500; }
+.upd-body p.li { padding-left: 16px; position: relative; }
+.upd-body p.li::before { content: ""; position: absolute; left: 0; top: .65em; width: 6px; height: 6px; background: var(--accent); }
+.upd-body code { color: var(--fg); background: var(--row2); padding: 1px 5px; }
+.upd-body .upd-err { color: var(--danger); margin-bottom: 14px; }
+.upd-bar { height: 2px; background: var(--line); flex: none; overflow: hidden; }
+.upd-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.upd-wait { height: 2px; background: var(--line); margin: 22px 0 8px; overflow: hidden; }
+.upd-wait i, .upd-bar.busy i { display: block; height: 100%; width: 35%; background: var(--accent); animation: slide 1.1s linear infinite; }
+@keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+.modal.upd .foot { margin: 0; padding: 16px 24px; flex: none; }

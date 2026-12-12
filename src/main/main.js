@@ -109,6 +109,7 @@ async function launch(id, server) {
     const installed = await mc.install(inst, progress);
 
     progress({ text: 'Checking mods' });
+    for (const u of clientmods.refresh(inst, s)) log(`[qlauncher] ${u.mod} updated from ${u.from} to ${u.to}`);
     for (const w of await clientmods.ensure(inst, s, log)) log(`[qlauncher] warning: ${w}`);
 
     const major = installed.version.javaVersion?.majorVersion || 8;
@@ -190,7 +191,32 @@ async function launch(id, server) {
 /** Mods with a newer file, from Modrinth and (with an API key) CurseForge. */
 async function modUpdates(id) {
   const key = settings().curseforgeKey;
-  return [...await modrinth.updates(id), ...(key ? await curseforge.updates(key, id) : [])];
+  // qtiers and qclient update themselves from GitHub
+  const own = new Set(clientmods.own(instances.get(id)).map(o => o.file));
+  return [...await modrinth.updates(id), ...(key ? await curseforge.updates(key, id) : [])].filter(u => !own.has(u.from));
+}
+
+/** Newer launcher release on GitHub: { version, current, notes, portable }, or null. */
+async function appUpdate() {
+  const r = await net.getJson('https://api.github.com/repos/Adrian1337afk/qlauncher/releases/latest', { signal: AbortSignal.timeout(10000) }).catch(() => null);
+  const version = String(r?.tag_name || '').replace(/^v/, '');
+  if (!/^\d+\.\d+\.\d+$/.test(version) || version.localeCompare(app.getVersion(), undefined, { numeric: true }) <= 0) return null;
+  return { version, current: app.getVersion(), notes: String(r.body || ''), portable: !canSelfUpdate() };
+}
+
+// the portable exe (and a dev run) cannot replace itself
+const canSelfUpdate = () => app.isPackaged && !process.env.PORTABLE_EXECUTABLE_DIR;
+
+/** Downloads the new version and restarts into it; sends the percentage on the "update" channel. */
+async function installUpdate() {
+  if (!canSelfUpdate()) return shell.openExternal('https://github.com/Adrian1337afk/qlauncher/releases/latest');
+  const { autoUpdater } = require('electron-updater');
+  autoUpdater.autoDownload = false;
+  autoUpdater.removeAllListeners('download-progress');
+  autoUpdater.on('download-progress', p => send('update', p.percent));
+  await autoUpdater.checkForUpdates();
+  await autoUpdater.downloadUpdate();
+  autoUpdater.quitAndInstall();
 }
 
 // ---------- IPC ----------
@@ -278,10 +304,18 @@ const handlers = {
     return packs.updatePack(id, p => send('progress', { id: null, ...p }), settings().curseforgeKey);
   },
 
-  'mods:updates': (_e, id) => modUpdates(id),
-  'mods:updateAll': async (_e, id) => {
+  'app:update': () => appUpdate(),
+  'app:install': async () => { await installUpdate(); },
+  'clientmods:sync': () => clientmods.sync(settings(), id => running.has(id)),
+  'mods:updates': async (_e, id) => {
+    await clientmods.sync(settings(), i => i !== id || running.has(i));
+    const [list, mods] = [await modUpdates(id), await instances.mods(id)];
+    const info = f => { const m = mods.find(x => x.file === f); return { title: m?.title || f, icon: m?.icon || null, current: m?.version || '' }; };
+    return { list: list.map(u => ({ ...info(u.from), ...u })), own: clientmods.own(instances.get(id)).map(o => ({ ...info(o.file), ...o })) };
+  },
+  'mods:updateAll': async (_e, id, projects) => {
     if (running.has(id)) throw new Error('Close the game first.');
-    const list = await modUpdates(id);
+    const list = (await modUpdates(id)).filter(u => projects.includes(`${u.source}:${u.project}`));
     const log = line => send('log', { id, line: `[qlauncher] ${line}` });
     for (const u of list) {
       if (u.source === 'curseforge') await curseforge.install(settings().curseforgeKey, id, u.project, 'mod', log);
@@ -377,37 +411,7 @@ app.whenReady().then(async () => {
   await fsp.mkdir(paths.instances, { recursive: true });
   createWindow();
   presence();
-  checkUpdate();
-  setInterval(checkUpdate, 6 * 3600 * 1000);
 });
-
-const asked = new Set();
-/** Asks in a window to update when GitHub has a newer release. Each version is asked about once per run. */
-async function checkUpdate() {
-  const r = await net.getJson('https://api.github.com/repos/Adrian1337afk/qlauncher/releases/latest', { signal: AbortSignal.timeout(10000) }).catch(() => null);
-  const v = String(r?.tag_name || '').replace(/^v/, '');
-  if (!/^\d+\.\d+\.\d+$/.test(v) || v.localeCompare(app.getVersion(), undefined, { numeric: true }) <= 0 || asked.has(v) || !win) return;
-  asked.add(v);
-  const url = `https://github.com/Adrian1337afk/qlauncher/releases/tag/v${v}`;
-  const { response } = await dialog.showMessageBox(win, {
-    type: 'info', title: 'Update available', message: `qlauncher ${v} is out.`,
-    detail: `You have ${app.getVersion()}. Update to the latest version?`, buttons: ['Update', 'Later'], defaultId: 0, cancelId: 1,
-  });
-  if (response !== 0) return;
-  // the portable exe (and a dev run) cannot replace itself: open the download page
-  if (!app.isPackaged || process.env.PORTABLE_EXECUTABLE_DIR) return shell.openExternal(url);
-  try {
-    const { autoUpdater } = require('electron-updater');
-    autoUpdater.autoDownload = false;
-    await autoUpdater.checkForUpdates();
-    send('update', `Downloading qlauncher ${v}. The launcher restarts when it is done.`);
-    await autoUpdater.downloadUpdate();
-    autoUpdater.quitAndInstall();
-  } catch (e) {
-    dialog.showMessageBox(win, { type: 'error', title: 'Update failed', message: 'The update could not be installed.', detail: `${e.message}\n\nDownload it from the releases page instead.` });
-    shell.openExternal(url);
-  }
-}
 
 app.on('window-all-closed', () => {
   // keep running games alive; they are separate processes and survive the launcher closing

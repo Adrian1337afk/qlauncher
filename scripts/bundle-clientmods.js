@@ -17,7 +17,8 @@ for (const mod of ['qclient', 'qtiers']) {
     const libs = path.join(versions, mc, 'build', 'libs');
     if (!fs.existsSync(libs)) continue;
     const jar = fs.readdirSync(libs)
-      .filter(f => f.startsWith(`${mod}-`) && f.endsWith('.jar') && !/-(sources|dev)\.jar$/.test(f))
+      // only "<mod>-1.2.3+...": betas and side builds (qclient-x-ttweaks) must not reach users
+      .filter(f => new RegExp(`^${mod}-[\\d.]+[+_].*\\.jar$`).test(f) && !/-(sources|dev)\.jar$/.test(f))
       .map(f => ({ f, t: fs.statSync(path.join(libs, f)).mtimeMs }))
       .sort((a, b) => b.t - a.t)[0];
     if (!jar) continue;

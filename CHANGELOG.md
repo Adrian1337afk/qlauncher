@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.5.3 (2026-12-12)
+
+### Added
+- **qtiers and qclient update everywhere.** While qlauncher is open it checks GitHub every 10 minutes
+  and replaces older qtiers and qclient jars in every instance, modpacks and hand-added jars included.
+  Running games are skipped. The jar keeps its file name.
+- **Minemen Club** on the Tiers page and Home, as in the qtiers mod.
+
+### Changed
+- **New update window** for the launcher, mods and modpacks. The launcher update shows the release
+  notes and download progress; for mods you pick which ones to update.
+
+### Fixed
+- **Resource pack icons** show in an instance's Resource packs tab.
+- A `qclient.jar` you added yourself is no longer removed before a start.
+
 ## 0.5.2 (2026-12-10)
 
 ### Changed

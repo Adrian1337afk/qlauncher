@@ -11,7 +11,7 @@
 
 qlauncher keeps every Minecraft setup in its own instance, installs mods and modpacks from
 Modrinth and CurseForge, and ships [qtiers](https://github.com/Adrian1337afk/qtiers) ready to
-play. Your tiers from six tier lists are on the home screen before you even start the game.
+play. Your tiers from seven tier lists are on the home screen before you even start the game.
 
 **Platform:** Windows 10/11, 64-bit. **Minecraft:** any version from Mojang's manifest, vanilla or
 with Fabric, Quilt, Forge or NeoForge.
@@ -45,8 +45,8 @@ and **Shaders** (switch them on or off), **Screenshots**, the game's **Servers**
 
 ### qtiers built in
 Switch qtiers on for a Fabric instance and qlauncher keeps it, Fabric API and Mod Menu in the
-mods folder. Every launch checks GitHub for the newest qtiers release, so you never play an old
-build. The qtiers options can be changed in the launcher before you start the game.
+mods folder. While qlauncher is open it checks GitHub every 10 minutes and updates qtiers in every
+instance, also when a modpack brought it or you added the jar yourself. The qtiers options can be changed in the launcher before you start the game.
 
 **PvP setup** turns on qtiers and installs the performance mods in one click.
 
@@ -73,8 +73,8 @@ later).
 ![Modpacks page](docs/screenshots/modpacks.png)
 
 ### Tiers
-Look up any player on **MCTiers**, **PvPTiers**, **SubTiers**, **MCPVP**, **PVPHQ** and
-**TierMC** at once, with the same colors as the qtiers mod. Add players to the **watchlist** to
+Look up any player on **MCTiers**, **PvPTiers**, **SubTiers**, **MCPVP**, **PVPHQ**,
+**TierMC** and **Minemen Club** at once, with the same colors as the qtiers mod. Add players to the **watchlist** to
 see when their best tier changes.
 
 ![Tier lookup for qdran](docs/screenshots/tiers.png)

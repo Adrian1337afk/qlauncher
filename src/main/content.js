@@ -3,6 +3,8 @@
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
+const zlib = require('zlib');
+const { promisify } = require('util');
 const { shell, nativeImage, clipboard } = require('electron');
 const AdmZip = require('adm-zip');
 const paths = require('./paths');
@@ -26,6 +28,45 @@ function entry(instId, kind, name) {
 
 const png = buf => `data:image/png;base64,${buf.toString('base64')}`;
 
+/** pack.png of a resource pack folder or zip as a small data URL, or null. */
+async function packIcon(file, isDir) {
+  try {
+    const img = nativeImage.createFromBuffer(isDir ? await fsp.readFile(path.join(file, 'pack.png')) : await zipEntry(file, 'pack.png'));
+    if (img.isEmpty()) return null;
+    return (img.getSize().width > 128 ? img.resize({ width: 88 }) : img).toDataURL();
+  } catch { return null; }
+}
+
+/** One top-level file of a zip, without loading the rest: resource packs can be hundreds of megabytes. */
+async function zipEntry(file, name) {
+  const fh = await fsp.open(file);
+  try {
+    const { size } = await fh.stat();
+    const read = async (pos, len) => {
+      if (pos < 0 || len < 0 || len > 64 << 20 || pos + len > size) throw new Error('Bad zip.');
+      const b = Buffer.alloc(len);
+      await fh.read(b, 0, len, pos);
+      return b;
+    };
+    const tailLen = Math.min(size, 65557); // end record plus the longest comment
+    const tail = await read(size - tailLen, tailLen);
+    const end = tail.lastIndexOf('PK\x05\x06', undefined, 'latin1');
+    if (end < 0) throw new Error('Not a zip.');
+    const dir = await read(tail.readUInt32LE(end + 16), tail.readUInt32LE(end + 12));
+    for (let p = 0; p + 46 <= dir.length && dir.readUInt32LE(p) === 0x02014b50;) {
+      const n = dir.readUInt16LE(p + 28);
+      if (dir.toString('utf8', p + 46, p + 46 + n) === name) {
+        const at = dir.readUInt32LE(p + 42);
+        const local = await read(at, 30);
+        const data = await read(at + 30 + local.readUInt16LE(26) + local.readUInt16LE(28), dir.readUInt32LE(p + 20));
+        return dir.readUInt16LE(p + 10) === 8 ? await promisify(zlib.inflateRaw)(data, { maxOutputLength: 16 << 20 }) : data;
+      }
+      p += 46 + n + dir.readUInt16LE(p + 30) + dir.readUInt16LE(p + 32);
+    }
+    throw new Error('Not in the zip.');
+  } finally { await fh.close(); }
+}
+
 /** Entries of one kind, newest first: { name, time, size, image }. */
 async function list(instId, kind) {
   const dir = dirOf(instId, kind);
@@ -42,6 +83,7 @@ async function list(instId, kind) {
   if (kind === 'shaders') { const cur = await activeShader(instId); for (const o of out) o.enabled = cur === o.name; }
   for (const [n, o] of out.entries()) {
     if (kind === 'worlds') o.image = await fsp.readFile(path.join(dir, o.name, 'icon.png')).then(png, () => null);
+    if (kind === 'resourcepacks') o.image = await packIcon(path.join(dir, o.name), o.size == null);
     // thumbnails only for the newest ones: a full-size screenshot is megabytes
     if (kind === 'screenshots' && n < 60) {
       const img = nativeImage.createFromPath(path.join(dir, o.name));

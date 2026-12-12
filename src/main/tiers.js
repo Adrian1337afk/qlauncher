@@ -1,5 +1,6 @@
-// Native tier lookup: the same six tier lists and parsing rules as the qtiers mod
-// (MCTiers, PvPTiers, SubTiers, MCPVP, PVPHQ, TierMC).
+// Native tier lookup: the same seven tier lists and parsing rules as the qtiers mod
+// (MCTiers, PvPTiers, SubTiers, MCPVP, PVPHQ, TierMC, Minemen Club).
+const { net: chromium } = require('electron');
 const net = require('./net');
 
 const POSITIONS = 'HML'; // High, Mid, Low; mcpvp's "S" handled in parseCode
@@ -91,6 +92,31 @@ function mcpvp(status, body, finalUrl) {
   return { name: title ? title[1] : pathname.slice(2), summary, region: '', rankings };
 }
 
+// Minemen ladder ids that have tiers, mapped to the gamemode names of the qtiers mod
+const MINEMEN_MODES = {
+  spear: 'spear_mace', diamond_smp: 'diamond_smp', sword: 'sword', macefight: 'mace', crystal_netherrite: 'crystal', cart: 'cart', uhc: 'uhc',
+  potion_netherrite: 'netherite_pot', smp: 'smp', shieldless_uhc: 'shieldless_uhc', axe: 'axe', potion_diamond: 'diamond_pot',
+};
+
+function minemen(status, body) {
+  if (status === 404) return null;
+  if (status !== 200) throw new Error(`HTTP ${status}`);
+  const title = /<title>\s*([A-Za-z0-9_]{1,16}) - Modern Practice/.exec(body);
+  if (!title) throw new Error('unexpected page');
+  const rankings = {};
+  let best = 0;
+  // split keeps the ladder id of each card: [before, id, html, id, html, ...]
+  const cards = body.split(/class="practice-kit-card" href="[^"]*\/practice\/modern\/([a-z0-9_]+)"/);
+  for (let i = 1; i < cards.length; i += 2) {
+    const mode = Object.hasOwn(MINEMEN_MODES, cards[i]) && MINEMEN_MODES[cards[i]];
+    const c = parseCode(/practice-ranked-title"[^>]*>(?:<[^>]*>|\s)*([A-Z0-9]+)/.exec(cards[i + 1])?.[1]);
+    if (!mode || !c) continue;
+    rankings[mode] = { ...c, peakTier: c.tier, peakPos: c.pos, retired: false };
+    best = Math.max(best, Number(/<span>([0-9,]+) (?:ELO|RATING)<\/span>/.exec(cards[i + 1])?.[1].replace(/,/g, '') || 0));
+  }
+  return { name: title[1], summary: best ? `Best rating ${best}` : '', region: '', rankings };
+}
+
 const SOURCES = [
   { key: 'mctiers', name: 'MCTiers', short: 'MCT', color: '#ff5555', site: 'https://mctiers.net', url: u => `https://mctiers.net/api/v2/profile/${u.nodash}`, parse: tierList },
   { key: 'pvptiers', name: 'PvPTiers', short: 'PVP', color: '#e0544e', site: 'https://pvptiers.com', url: u => `https://pvptiers.com/api/profile/${u.nodash}`, parse: tierList },
@@ -98,13 +124,15 @@ const SOURCES = [
   { key: 'mcpvp', name: 'MCPVP', short: 'MC', color: '#ffb547', site: 'https://www.mcpvp.com', url: u => `https://www.mcpvp.com/@${u.nodash}`, parse: mcpvp, html: true },
   { key: 'pvphq', name: 'PVPHQ', short: 'HQ', color: '#a78bfa', site: 'https://pvphq.com', url: u => `https://pvphq.com/api/v1/players/${u.dashed}`, parse: pvphq },
   { key: 'tiermc', name: 'TierMC', short: 'TMC', color: '#5ec8e5', site: 'https://tiermc.com', url: u => `https://tiermc.com/api/v2/profile/${u.dashed}`, parse: tiermc },
+  // its pages only take names, and it turns away Node's fetch, so Electron's network stack asks
+  { key: 'minemen', name: 'Minemen', short: 'MMT', color: '#3dd6a0', site: 'https://minemen.club', url: async u => `https://minemen.club/player/${await u.name}/practice/modern`, parse: minemen, html: true, fetch: (u, o) => chromium.fetch(u, o) },
 ];
 
 async function fetchSource(src, ids) {
-  const url = src.url(ids);
+  const url = await src.url(ids);
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const res = await fetch(url, {
+      const res = await (src.fetch || fetch)(url, {
         headers: { 'User-Agent': net.UA, Accept: src.html ? 'text/html' : 'application/json' },
         redirect: 'follow',
         signal: AbortSignal.timeout(10000),
@@ -144,8 +172,9 @@ async function lookup(query) {
     id = j.id;
     name = j.name;
   }
-  const ids = { nodash: id, dashed: id.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5') };
-  const [results, skin] = await Promise.all([Promise.all(SOURCES.map(s => fetchSource(s, ids))), skinOf(id)]);
+  const skinJob = skinOf(id);
+  const ids = { name: skinJob.then(s => s.name || name), nodash: id, dashed: id.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5') };
+  const [results, skin] = await Promise.all([Promise.all(SOURCES.map(s => fetchSource(s, ids))), skinJob]);
   return {
     name: skin.name || name, uuid: ids.dashed, skin: skin.url,
     sources: SOURCES.map((s, i) => ({ key: s.key, name: s.name, short: s.short, color: s.color, site: s.site, ...results[i] })),

@@ -15,8 +15,10 @@ const instances = require('./instances');
 const MODS = {
   // the qclient repo is private, so its jars are mirrored to a prerelease on the public qtiers repo
   qclient: { name: 'qclient', github: 'Adrian1337afk/qclient', release: 'Adrian1337afk/qtiers/releases/tags/qclient-builds', wip: true, desc: 'PvP client: HUD, modules and tweaks.' },
-  qtiers: { name: 'qtiers', github: 'Adrian1337afk/qtiers', desc: 'Tiers from six tier lists next to every name.' },
+  qtiers: { name: 'qtiers', github: 'Adrian1337afk/qtiers', desc: 'Tiers from seven tier lists next to every name.' },
 };
+// "<mod>-1.2.3+...jar": leaves out betas and side builds such as qclient-x-ttweaks
+const isBuild = (mod, f) => new RegExp(`^${mod}-[\\d.]+[+_].*\\.jar$`).test(f) && !/-(sources|dev)\.jar$/.test(f);
 const COMPANIONS = ['fabric-api', 'modmenu'];
 
 // ---------- version ranges ----------
@@ -42,13 +44,14 @@ function inRange(mc, range) {
   });
 }
 
-/** Minecraft range and mod version from a jar's fabric.mod.json, or null if it is not a Fabric mod. */
+/** Mod id, Minecraft range and mod version from a jar's fabric.mod.json, or null if it is not a Fabric mod. */
 function jarInfo(file) {
   try {
     const e = new AdmZip(file).getEntry('fabric.mod.json');
     const j = JSON.parse(e.getData().toString('utf8').replace(/^\ufeff/, ''));
     const r = j.depends?.minecraft;
-    return { range: Array.isArray(r) ? r.join(' || ') : r || '*', version: String(j.version || '0') };
+    // the part after "+" names Minecraft versions, it does not make a build newer
+    return { id: j.id, range: Array.isArray(r) ? r.join(' || ') : r || '*', version: String(j.version || '0').split('+')[0] };
   } catch { return null; }
 }
 
@@ -73,7 +76,7 @@ function candidates(mod, settings) {
     let files = [];
     try { files = fs.readdirSync(libs); } catch { continue; }
     const jar = files
-      .filter(f => f.startsWith(`${mod}-`) && f.endsWith('.jar') && !/-(sources|dev)\.jar$/.test(f))
+      .filter(f => isBuild(mod, f))
       .map(f => ({ f, t: fs.statSync(path.join(libs, f)).mtimeMs }))
       .sort((a, b) => b.t - a.t)[0];
     if (jar) add(path.join(libs, jar.f), 'local');
@@ -96,7 +99,7 @@ async function fetchRelease(mod) {
   });
   for (const asset of rel?.assets || []) {
     const name = path.basename(asset.name);
-    if (!name.startsWith(`${mod}-`) || !name.endsWith('.jar')) continue;
+    if (!isBuild(mod, name)) continue;
     await net.download(asset.browser_download_url, path.join(paths.cache, mod, name), { size: asset.size });
   }
 }
@@ -139,11 +142,55 @@ function supports(mod, settings, mc) {
   return !!localJar(mod, settings, mc);
 }
 
+/** qtiers and qclient jars in an instance's mods folder, however they got there: [{ mod, file, version }]. */
+function own(inst) {
+  let files = [];
+  try { files = fs.readdirSync(inst.modsDir); } catch { return []; }
+  const out = [];
+  // shortcut: only jars named after the mod are opened; read every jar's id if renamed files must be found too
+  for (const file of files.filter(f => /\.jar$/i.test(f))) {
+    const mod = Object.keys(MODS).find(m => file.toLowerCase().includes(m));
+    const info = mod && jarInfo(path.join(inst.modsDir, file));
+    if (info && (info.id === mod || info.id === `${mod}_universal`)) out.push({ mod, file, version: info.version });
+  }
+  return out;
+}
+
+/**
+ * Replaces older qtiers/qclient jars in the instance with the newest released build we have on disk.
+ * The file name stays, because packs and the Modrinth list refer to it. Returns [{ mod, from, to }].
+ */
+function refresh(inst, settings) {
+  const done = [];
+  for (const { mod, file, version } of own(inst)) {
+    if (override(mod, settings)) continue;
+    const best = candidates(mod, settings).find(c => c.source !== 'local' && inRange(inst.mcVersion, c.range));
+    if (!best || cmp(best.version, version) <= 0) continue;
+    const target = path.join(inst.modsDir, file);
+    const tmp = `${target}.part`;
+    try {
+      // rename fails while a running game has the jar open; copying over it would crash that game
+      fs.copyFileSync(best.file, tmp);
+      fs.renameSync(tmp, target);
+      done.push({ mod, from: version, to: best.version });
+    } catch { fs.rmSync(tmp, { force: true }); }
+  }
+  return done;
+}
+
+/** Fetches the latest releases and refreshes every instance that has one of the mods. Skips `busy` ones. */
+async function sync(settings, busy) {
+  const list = instances.list().filter(i => !busy(i.id));
+  for (const mod of new Set(list.flatMap(own).map(o => o.mod))) await fetchRelease(mod).catch(() => {});
+  // a game may have started during the download
+  return list.filter(i => !busy(i.id)).flatMap(i => refresh(i, settings).map(u => ({ ...u, id: i.id, name: i.name })));
+}
+
 /** Makes sure the instance has its enabled client mods and their companions. Returns warnings. */
 async function ensure(inst, settings, log) {
   const warnings = [];
   // a work-in-progress mod is taken out of instances that still have it switched on
-  for (const m of Object.keys(MODS).filter(m => MODS[m].wip)) await fsp.rm(path.join(inst.modsDir, `${m}.jar`), { force: true });
+  for (const m of Object.keys(MODS).filter(m => inst[m] && MODS[m].wip)) await fsp.rm(path.join(inst.modsDir, `${m}.jar`), { force: true });
   const wanted = Object.keys(MODS).filter(m => inst[m] && !MODS[m].wip);
   if (inst.loader !== 'fabric' || !wanted.length) return warnings;
   await fsp.mkdir(inst.modsDir, { recursive: true });
@@ -180,4 +227,4 @@ async function ensure(inst, settings, log) {
   return warnings;
 }
 
-module.exports = { MODS, ensure, status, supports, inRange };
+module.exports = { MODS, ensure, status, supports, inRange, own, refresh, sync };
