@@ -14,7 +14,7 @@ const instances = require('./instances');
 
 const MODS = {
   // the qclient repo is private, so its jars are mirrored to a prerelease on the public qtiers repo
-  qclient: { name: 'qclient', github: 'Adrian1337afk/qclient', release: 'Adrian1337afk/qtiers/releases/tags/qclient-builds', wip: true, desc: 'PvP client: HUD, modules and tweaks.' },
+  qclient: { name: 'qclient', github: 'Adrian1337afk/qclient', release: 'Adrian1337afk/qtiers/releases/tags/qclient-builds', desc: 'PvP client: HUD, modules and tweaks.' },
   qtiers: { name: 'qtiers', github: 'Adrian1337afk/qtiers', desc: 'Tiers from seven tier lists next to every name.' },
 };
 // "<mod>-1.2.3+...jar": leaves out betas and side builds such as qclient-x-ttweaks

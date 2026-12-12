@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.4 (2026-12-12)
+
+### Changed
+- **qclient is back.** Its switch works again, and PvP setup turns it on. Instances that had it on before 0.5.2 get it back at
+  the next start.
+
+### Removed
+- **CurseForge, for now.** Search, installs, `.zip` packs and the API key setting are gone until qlauncher
+  has its own CurseForge key. Mods you already installed stay. Copying instances from the CurseForge
+  app still works.
+
+### Fixed
+- **Minemen tiers.** The overall ELO tier was also shown as the tier of the last gamemode on the
+  player's page, such as SMP LT4 for someone without ranked SMP games.
+
 ## 0.5.3 (2026-12-12)
 
 ### Added

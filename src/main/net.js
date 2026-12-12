@@ -61,7 +61,7 @@ async function download(url, dest, check = {}) {
   let lastErr;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const res = await fetch(url, { headers: { 'User-Agent': UA } });
+      const res = await fetch(url, { headers: { 'User-Agent': UA, ...check.headers } });
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status} for ${url}`);
       await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(tmp));
       if (!(await isValid(tmp, check))) throw new Error(`Checksum mismatch for ${url}`);

@@ -4,3 +4,4 @@ out/
 *.log
 release*/
 build/clientmods/
+build/curseforge.key

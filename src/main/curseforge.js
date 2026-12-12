@@ -1,8 +1,23 @@
-// CurseForge search and install. The official API needs an API key (Settings > CurseForge).
+// CurseForge search and install. The official API and file server need an API key, which is built into
+// qlauncher. A build without one (no build/curseforge.key) hides CurseForge.
+const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
+const { app } = require('electron');
 const net = require('./net');
 const instances = require('./instances');
+
+/** qlauncher's own key, from the untracked file build/curseforge.key at build time; '' in builds without one. */
+function builtinKey() {
+  const dir = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..', '..', 'build');
+  try { return fs.readFileSync(path.join(dir, 'curseforge.key'), 'utf8').trim(); } catch { return ''; }
+}
+
+/** Headers for a CurseForge file download. The key only goes to CurseForge's own file servers. */
+function fileHeaders(key, url) {
+  const { protocol, hostname } = new URL(url);
+  return key && protocol === 'https:' && /(^|\.)forgecdn\.net$/.test(hostname) ? { 'x-api-key': key } : {};
+}
 
 const API = 'https://api.curseforge.com/v1';
 const GAME = 432; // Minecraft
@@ -12,7 +27,7 @@ const FOLDER = { 6: 'mods', 12: 'resourcepacks', 6552: 'shaderpacks' };
 const LOADER = { forge: 1, fabric: 4, quilt: 4, neoforge: 6 };
 
 function headers(key) {
-  if (!key) throw new Error('CurseForge needs an API key. Add one in Settings.');
+  if (!key) throw new Error('CurseForge is not available in this version of qlauncher yet.');
   return { 'x-api-key': key };
 }
 
@@ -20,7 +35,7 @@ async function get(key, url) {
   try {
     return await net.getJson(`${API}${url}`, { headers: headers(key) });
   } catch (e) {
-    if (e.status === 403) throw new Error('CurseForge rejected the API key. Check it in Settings.');
+    if (e.status === 403) throw new Error("CurseForge rejected qlauncher's API key.");
     throw e;
   }
 }
@@ -28,7 +43,7 @@ async function post(key, url, body) {
   try {
     return await net.postJson(`${API}${url}`, body, headers(key));
   } catch (e) {
-    if (e.status === 403) throw new Error('CurseForge rejected the API key. Check it in Settings.');
+    if (e.status === 403) throw new Error("CurseForge rejected qlauncher's API key.");
     throw e;
   }
 }
@@ -86,7 +101,7 @@ async function install(key, instId, modId, type = 'mod', log = () => {}, seen = 
     const map = { ...(inst.curseforge || {}) };
     if (map[modId] && map[modId] !== fileName) await fsp.rm(path.join(dir, path.basename(String(map[modId]))), { force: true });
     log(`Installing ${fileName}`);
-    await net.download(file.downloadUrl, path.join(dir, fileName), { sha1: sha1Of(file), size: file.fileLength });
+    await net.download(file.downloadUrl, path.join(dir, fileName), { sha1: sha1Of(file), size: file.fileLength, headers: fileHeaders(key, file.downloadUrl) });
     if (type === 'mod') {
       map[modId] = fileName;
       await instances.update(instId, { curseforge: map });
@@ -131,4 +146,4 @@ async function modsById(key, modIds) {
   return out;
 }
 
-module.exports = { search, files, install, updates, installedIds, filesById, modsById, sha1Of, FOLDER };
+module.exports = { builtinKey, fileHeaders, search, files, install, updates, installedIds, filesById, modsById, sha1Of, FOLDER };

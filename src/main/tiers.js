@@ -108,11 +108,12 @@ function minemen(status, body) {
   // split keeps the ladder id of each card: [before, id, html, id, html, ...]
   const cards = body.split(/class="practice-kit-card" href="[^"]*\/practice\/modern\/([a-z0-9_]+)"/);
   for (let i = 1; i < cards.length; i += 2) {
+    const card = cards[i + 1].split('</a>')[0]; // the page goes on after the last card, with tiers that are not its own
     const mode = Object.hasOwn(MINEMEN_MODES, cards[i]) && MINEMEN_MODES[cards[i]];
-    const c = parseCode(/practice-ranked-title"[^>]*>(?:<[^>]*>|\s)*([A-Z0-9]+)/.exec(cards[i + 1])?.[1]);
+    const c = parseCode(/practice-ranked-title"[^>]*>(?:<[^>]*>|\s)*([A-Z0-9]+)/.exec(card)?.[1]);
     if (!mode || !c) continue;
     rankings[mode] = { ...c, peakTier: c.tier, peakPos: c.pos, retired: false };
-    best = Math.max(best, Number(/<span>([0-9,]+) (?:ELO|RATING)<\/span>/.exec(cards[i + 1])?.[1].replace(/,/g, '') || 0));
+    best = Math.max(best, Number(/<span>([0-9,]+) (?:ELO|RATING)<\/span>/.exec(card)?.[1].replace(/,/g, '') || 0));
   }
   return { name: title[1], summary: best ? `Best rating ${best}` : '', region: '', rankings };
 }

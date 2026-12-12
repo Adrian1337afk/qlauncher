@@ -10,7 +10,7 @@
 **A Minecraft launcher for PvP players: instances like Prism, client mods like Feather.**
 
 qlauncher keeps every Minecraft setup in its own instance, installs mods and modpacks from
-Modrinth and CurseForge, and ships [qtiers](https://github.com/Adrian1337afk/qtiers) ready to
+Modrinth, and ships [qtiers](https://github.com/Adrian1337afk/qtiers) ready to
 play. Your tiers from seven tier lists are on the home screen before you even start the game.
 
 **Platform:** Windows 10/11, 64-bit. **Minecraft:** any version from Mojang's manifest, vanilla or
@@ -43,17 +43,17 @@ and **Shaders** (switch them on or off), **Screenshots**, the game's **Servers**
 - **Crash helper**: after a crash the log names the mod the crash report points at.
 - **World backup** before each start (off by default).
 
-### qtiers built in
+### qclient and qtiers built in
 Switch qtiers on for a Fabric instance and qlauncher keeps it, Fabric API and Mod Menu in the
 mods folder. While qlauncher is open it checks GitHub every 10 minutes and updates qtiers in every
 instance, also when a modpack brought it or you added the jar yourself. The qtiers options can be changed in the launcher before you start the game.
 
-**PvP setup** turns on qtiers and installs the performance mods in one click.
+**PvP setup** turns on qclient and qtiers and installs the performance mods in one click.
 
-qclient is work in progress and switched off for now.
+**qclient**, a PvP client with a HUD, modules and tweaks, has its own switch next to qtiers.
 
 ### Mods
-Browse **Modrinth** or **CurseForge** for mods, resource packs, shaders and datapacks. Required
+Browse **Modrinth** for mods, resource packs, shaders and datapacks. Required
 dependencies are installed with them. **Check updates** finds newer files for everything you
 installed, and **Performance mods** adds Sodium, Lithium, FerriteCore, Entity Culling,
 ImmediatelyFast and Dynamic FPS for the instance's version.
@@ -61,11 +61,11 @@ ImmediatelyFast and Dynamic FPS for the instance's version.
 ![Browsing Modrinth](docs/screenshots/mods.png)
 
 ### Modpacks
-Search Modrinth or CurseForge and install a pack as a new instance. Packs update in place: your
+Search Modrinth and install a pack as a new instance. Packs update in place: your
 worlds and settings stay, and so do the mods you added (Modrinth packs installed with 0.5.0 or
 later).
 
-- Import a Modrinth `.mrpack` or a CurseForge `.zip`.
+- Import a Modrinth `.mrpack`.
 - Copy instances from the **Modrinth App**, **Prism Launcher**, **MultiMC** and the
   **CurseForge app**.
 - Export any instance as `.mrpack`.
@@ -117,12 +117,6 @@ uses the public client ID of the official Minecraft launcher, like many open-sou
 so no Azure setup is needed. If you have your own Azure app with Minecraft API access, put its
 client ID in Settings to get the device code sign-in as well.
 
-## CurseForge
-CurseForge only answers launchers that send an API key. Get a free one at
-[console.curseforge.com](https://console.curseforge.com/) and paste it in Settings > CurseForge.
-Some authors do not allow downloads outside the CurseForge site; qlauncher lists those files with
-a link so you can download them by hand.
-
 ## Build
 ```
 npm install
@@ -141,7 +135,7 @@ repo). The Minecraft range in each jar's `fabric.mod.json` decides which version
 If you like qlauncher, you can support its development on [GoFundMe](https://gofund.me/a3efe3c0c).
 
 ## Credits
-- **Mods and packs:** the [Modrinth](https://docs.modrinth.com) and [CurseForge](https://docs.curseforge.com) APIs.
+- **Mods and packs:** the [Modrinth](https://docs.modrinth.com) API.
 - **Tier data:** the same sources as [qtiers](https://github.com/Adrian1337afk/qtiers).
 - **Ideas:** instance handling from [Prism Launcher](https://prismlauncher.org), client mods and
   quick join from Feather and NoRisk Client. qlauncher uses no code from them.

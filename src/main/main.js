@@ -30,7 +30,6 @@ const DEFAULT_SETTINGS = {
   width: null,
   height: null,
   msClientId: '',
-  curseforgeKey: '',
   qclientJar: '',
   qclientRepo: '',
   qtiersJar: '',
@@ -45,6 +44,7 @@ const DEFAULT_SETTINGS = {
   discordId: '',
 };
 const settings = () => ({ ...DEFAULT_SETTINGS, ...readJson(paths.settings, {}) });
+const cfKey = () => curseforge.builtinKey();
 
 let win;
 const running = new Map(); // instance id -> { proc, started }
@@ -190,7 +190,7 @@ async function launch(id, server) {
 
 /** Mods with a newer file, from Modrinth and (with an API key) CurseForge. */
 async function modUpdates(id) {
-  const key = settings().curseforgeKey;
+  const key = cfKey();
   // qtiers and qclient update themselves from GitHub
   const own = new Set(clientmods.own(instances.get(id)).map(o => o.file));
   return [...await modrinth.updates(id), ...(key ? await curseforge.updates(key, id) : [])].filter(u => !own.has(u.from));
@@ -273,18 +273,19 @@ const handlers = {
   },
   'modrinth:installed': (_e, id) => modrinth.installedIds(id),
 
-  'cf:search': (_e, q) => curseforge.search(settings().curseforgeKey, q),
+  'cf:builtin': () => !!curseforge.builtinKey(), // the key itself stays out of the window
+  'cf:search': (_e, q) => curseforge.search(cfKey(), q),
   'cf:install': (_e, id, project, type) =>
-    curseforge.install(settings().curseforgeKey, id, project, type, line => send('log', { id, line: `[qlauncher] ${line}` })),
+    curseforge.install(cfKey(), id, project, type, line => send('log', { id, line: `[qlauncher] ${line}` })),
   'cf:installed': (_e, id) => curseforge.installedIds(id),
 
   'packs:versions': (_e, source, project) =>
-    source === 'curseforge' ? packs.curseforgeVersions(settings().curseforgeKey, project) : packs.modrinthVersions(project),
-  'packs:install': (_e, opts) => packs.installRemote(opts, p => send('progress', { id: null, ...p }), settings().curseforgeKey),
+    source === 'curseforge' ? packs.curseforgeVersions(cfKey(), project) : packs.modrinthVersions(project),
+  'packs:install': (_e, opts) => packs.installRemote(opts, p => send('progress', { id: null, ...p }), cfKey()),
   'packs:import': async () => {
-    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Modpack', extensions: ['mrpack', 'zip'] }] });
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Modpack', extensions: cfKey() ? ['mrpack', 'zip'] : ['mrpack'] }] });
     if (r.canceled) return null;
-    return packs.importFile(r.filePaths[0], {}, p => send('progress', { id: null, ...p }), settings().curseforgeKey);
+    return packs.importFile(r.filePaths[0], {}, p => send('progress', { id: null, ...p }), cfKey());
   },
   'packs:export': async (_e, id) => {
     const inst = instances.get(id);
@@ -298,10 +299,10 @@ const handlers = {
     const r = await dialog.showOpenDialog(win, { title: 'Pick an instance folder', properties: ['openDirectory'] });
     return r.canceled ? null : packs.importFolder(r.filePaths[0], p => send('progress', { id: null, ...p }));
   },
-  'packs:checkUpdate': (_e, id) => packs.packUpdate(id, settings().curseforgeKey),
+  'packs:checkUpdate': (_e, id) => packs.packUpdate(id, cfKey()),
   'packs:update': (_e, id) => {
     if (running.has(id)) throw new Error('Close the game first.');
-    return packs.updatePack(id, p => send('progress', { id: null, ...p }), settings().curseforgeKey);
+    return packs.updatePack(id, p => send('progress', { id: null, ...p }), cfKey());
   },
 
   'app:update': () => appUpdate(),
@@ -318,7 +319,7 @@ const handlers = {
     const list = (await modUpdates(id)).filter(u => projects.includes(`${u.source}:${u.project}`));
     const log = line => send('log', { id, line: `[qlauncher] ${line}` });
     for (const u of list) {
-      if (u.source === 'curseforge') await curseforge.install(settings().curseforgeKey, id, u.project, 'mod', log);
+      if (u.source === 'curseforge') await curseforge.install(cfKey(), id, u.project, 'mod', log);
       else await modrinth.install(id, u.project, 'mod', log);
     }
     return list.length;

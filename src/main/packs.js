@@ -158,7 +158,7 @@ async function installCfPack(zip, opts, progress, key) {
         continue;
       }
       if (folder === 'mods') map[String(f.modId)] = fileName;
-      tasks.push(() => net.download(f.downloadUrl, inside(inst.gameDir, path.join(folder, fileName)), { sha1: curseforge.sha1Of(f), size: f.fileLength }));
+      tasks.push(() => net.download(f.downloadUrl, inside(inst.gameDir, path.join(folder, fileName)), { sha1: curseforge.sha1Of(f), size: f.fileLength, headers: curseforge.fileHeaders(key, f.downloadUrl) }));
     }
     await net.pool(tasks, 8, (current, total) => progress({ text: 'Downloading pack files', current, total }));
     progress({ text: 'Copying pack settings' });
@@ -395,7 +395,7 @@ async function installRemote({ source, project, version, name, icon }, progress,
   if (!v) throw new Error('This pack has no version qlauncher can run.');
   progress({ text: `Downloading ${v.file.filename}` });
   const dest = path.join(paths.cache, 'packs', `${source}-${v.id}-${path.basename(v.file.filename)}`);
-  await net.download(v.file.url, dest, { sha1: v.file.sha1, size: v.file.size });
+  await net.download(v.file.url, dest, { sha1: v.file.sha1, size: v.file.size, headers: source === 'curseforge' ? curseforge.fileHeaders(key, v.file.url) : {} });
   return importFile(dest, { name, icon, project, versionId: v.id }, progress, key);
 }
 

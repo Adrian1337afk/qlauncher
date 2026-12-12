@@ -221,7 +221,7 @@ const VIEWS = {
             ${busy ? 'Wait' : running ? 'Stop' : 'Play'}</button>
         </div>` : `
         <div class="playcard">
-          <div class="pick"><span style="font-size:16px;font-weight:500">No instances yet</span><span class="sub">Create one with qtiers preinstalled, or a plain one.</span></div>
+          <div class="pick"><span style="font-size:16px;font-weight:500">No instances yet</span><span class="sub">Create one with qclient and qtiers preinstalled, or a plain one.</span></div>
           <button class="btn play primary" data-act="new" data-preset="all">Create</button>
         </div>`}
       </section>
@@ -273,7 +273,7 @@ const VIEWS = {
         <span class="grow"></span>
         <button class="btn" data-act="data-folder">${svg('folder')} Data folder</button>
         <button class="btn" data-act="packs-app" title="Modrinth App, Prism Launcher, MultiMC or CurseForge app">${svg('dl')} From another launcher</button>
-        <button class="btn" data-act="packs-import" title="Modrinth .mrpack or CurseForge .zip">${svg('folder')} Import file</button>
+        <button class="btn" data-act="packs-import" title="Modrinth .mrpack${state.cfBuiltin ? ' or CurseForge .zip' : ''}">${svg('folder')} Import file</button>
         <button class="btn primary" data-act="new">${svg('plus')} New instance</button>
       </div>
       <ul class="rows" id="inst-rows">${instRows()}</ul>`;
@@ -334,7 +334,7 @@ const VIEWS = {
         <input type="search" placeholder="Search ${pv.source === 'curseforge' ? 'CurseForge' : 'Modrinth'} modpacks" data-input="packs-q" value="${esc(pv.query)}">
         <span class="grow"></span>
         <button class="btn" data-act="packs-app" title="Modrinth App, Prism Launcher, MultiMC or CurseForge app">${svg('dl')} From another launcher</button>
-        <button class="btn" data-act="packs-import" title="Modrinth .mrpack or CurseForge .zip">${svg('folder')} Import file</button>
+        <button class="btn" data-act="packs-import" title="Modrinth .mrpack${state.cfBuiltin ? ' or CurseForge .zip' : ''}">${svg('folder')} Import file</button>
       </div>
       <ul class="rows" id="pack-rows"><li class="empty">Searching…</li></ul>
       <div style="text-align:center;margin-top:18px" id="packs-more"></div>`;
@@ -417,10 +417,6 @@ const VIEWS = {
       <p class="hint">qlauncher uses the newest build in <span class="kbd">versions/&lt;mc&gt;/build/libs</span> there, then the builds shipped with qlauncher, then the latest GitHub release.</p>
       <label class="field"><span>Override jar</span>
         <div style="display:flex;gap:8px"><input type="text" data-set="${mod}Jar" value="${esc(s[`${mod}Jar`])}" placeholder="none"><button class="btn" data-act="pick-jar" data-mod="${mod}">Browse</button></div></label>`).join('')}
-
-      <h2 class="sec"><span>CurseForge</span></h2>
-      <label class="field"><span>API key</span><input type="password" data-set="curseforgeKey" value="${esc(s.curseforgeKey)}" placeholder="none"></label>
-      <p class="hint">Needed for CurseForge mods and modpacks. Free at console.curseforge.com. Modrinth works without a key.</p>
 
       <h2 class="sec"><span>Discord</span></h2>
       <label class="field"><span>Application ID</span><input type="text" data-set="discordId" value="${esc(s.discordId)}" placeholder="off" inputmode="numeric"></label>
@@ -613,8 +609,8 @@ function instRows() {
   const f = (state.instFilter || '').toLowerCase();
   const list = state.instances.filter(i => !f || `${i.name} ${i.mcVersion} ${i.loader}`.toLowerCase().includes(f));
   if (!state.instances.length) {
-    return `<li class="empty"><div class="big">No instances yet.</div>Create one: plain vanilla, Fabric, or Fabric with qtiers.<br><br>
-      <button class="btn primary" data-act="new" data-preset="all">${svg('plus')} Fabric + qtiers</button>
+    return `<li class="empty"><div class="big">No instances yet.</div>Create one: plain vanilla, Fabric, or Fabric with qclient and qtiers.<br><br>
+      <button class="btn primary" data-act="new" data-preset="all">${svg('plus')} qclient + qtiers</button>
       <button class="btn" data-act="new">${svg('plus')} Custom</button></li>`;
   }
   const row = i => `
@@ -668,7 +664,7 @@ function settingsTab(i) {
       <button class="btn" data-act="dup" data-id="${esc(i.id)}">Duplicate</button>
       <button class="btn" data-act="export" data-id="${esc(i.id)}" title="Save as a Modrinth .mrpack file">Export .mrpack</button>
       <button class="btn" data-act="icon" data-id="${esc(i.id)}">Change icon</button>
-      ${i.pack?.project ? `<button class="btn" data-act="pack-update" data-id="${esc(i.id)}">Check pack update</button>` : ''}
+      ${i.pack?.project && (i.pack.source !== 'curseforge' || state.cfBuiltin) ? `<button class="btn" data-act="pack-update" data-id="${esc(i.id)}">Check pack update</button>` : ''}
       <button class="btn danger" data-act="del" data-id="${esc(i.id)}">${svg('trash')} Move to recycle bin</button>
     </div>`;
 }
@@ -775,7 +771,6 @@ async function searchMods(reset) {
   const seq = ++searchSeq;
   if (reset) { mv.hits = []; mv.total = 0; }
   const cf = mv.source === 'curseforge';
-  if (needsKey(mv.source)) { $('#mod-rows').innerHTML = cfNoKey(); $('#mods-more').innerHTML = ''; return; }
   const [res, installed] = await Promise.all([
     call(cf ? 'cf:search' : 'modrinth:search', { query: mv.query, mcVersion: inst.mcVersion, loader: modded(inst) ? (inst.loader === 'quilt' ? 'fabric' : inst.loader) : null, offset: mv.hits.length, type: mv.type }),
     call(cf ? 'cf:installed' : 'modrinth:installed', inst.id),
@@ -829,13 +824,9 @@ function renderAccRows() {
 
 // ---------- sources (Modrinth / CurseForge) ----------
 
-const srcSeg = (cur, act) => `<div class="seg">${[['modrinth', 'Modrinth'], ['curseforge', 'CurseForge']].map(([v, l]) =>
+// the switch only shows in builds that carry a CurseForge key (see curseforge.js)
+const srcSeg = (cur, act) => !state.cfBuiltin ? '' : `<div class="seg">${[['modrinth', 'Modrinth'], ['curseforge', 'CurseForge']].map(([v, l]) =>
   `<button class="${cur === v ? 'on' : ''}" data-act="${act}" data-source="${v}">${l}</button>`).join('')}</div>`;
-const needsKey = src => src === 'curseforge' && !state.settings.curseforgeKey;
-const cfNoKey = () => `<li class="empty"><div class="big">CurseForge needs an API key.</div>
-  CurseForge only answers launchers that send a key. Get a free one at console.curseforge.com and paste it in Settings.<br><br>
-  <button class="btn primary" data-act="nav" data-view="settings">Open Settings</button>
-  <button class="btn" data-act="link" data-url="https://console.curseforge.com/">Get a key ↗</button></li>`;
 
 /** Lists files that CurseForge authors only allow to be downloaded from the site. */
 function blockedModal(list, instId) {
@@ -860,7 +851,6 @@ async function searchPacks(reset) {
   if (!el) return;
   const seq = ++packSeq;
   if (reset) { pv.hits = []; pv.total = 0; }
-  if (needsKey(pv.source)) { el.innerHTML = cfNoKey(); $('#packs-more').innerHTML = ''; return; }
   const res = await call(pv.source === 'curseforge' ? 'cf:search' : 'modrinth:search', { query: pv.query, loader: null, offset: pv.hits.length, type: 'modpack' })
     .catch(e => { toast(e.message, true); return null; });
   if (seq !== packSeq || state.view !== 'packs') return;
@@ -1485,10 +1475,10 @@ const ACTIONS = {
   },
   'pvp-setup': async (d, el) => {
     el.disabled = true;
-    await saveInst({ qtiers: true });
+    await saveInst({ qclient: true, qtiers: true });
     toast('Installing performance mods.');
     const r = await attempt(() => call('modrinth:preset', d.id));
-    if (r) toast(`PvP setup done: qtiers and ${r.installed.length} performance file${r.installed.length === 1 ? '' : 's'}.`);
+    if (r) toast(`PvP setup done: qclient, qtiers and ${r.installed.length} performance file${r.installed.length === 1 ? '' : 's'}.`);
     await refresh();
     render();
   },
@@ -1787,6 +1777,7 @@ setInterval(tick, 1000);
   state.info = await call('app:info');
   $('#meta').textContent = `v${state.info.version}`;
   state.settings = await call('settings:get');
+  state.cfBuiltin = await call('cf:builtin').catch(() => false);
   state.cm = await call('clientmods:status', null).catch(() => ({}));
   await refresh();
   if (!state.accounts.accounts.length) state.view = 'home';

@@ -1,7 +1,7 @@
 {
   "name": "qlauncher",
   "productName": "qlauncher",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "description": "Minecraft launcher: instances, mods, qclient and qtiers in one place.",
   "main": "src/main/main.js",
   "author": "qdran",
@@ -35,6 +35,13 @@
       {
         "from": "build/clientmods",
         "to": "clientmods"
+      },
+      {
+        "from": "build",
+        "to": ".",
+        "filter": [
+          "curseforge.key"
+        ]
       }
     ],
     "win": {
